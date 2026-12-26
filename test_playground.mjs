@@ -1,4 +1,4 @@
-// node test_playground.mjs   (needs flac and the files codecart.py writes to gallery/)
+// node test_playground.mjs   (needs flac and the files codecmusic.py writes to gallery/)
 import assert from 'node:assert';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
@@ -48,6 +48,15 @@ assert.equal(noteName(noteMidi('F#3')), 'F#3');
 
 // Pitches come out right: count upward zero crossings of the decoded sound
 const heard = text => { const {pcm: [x], rate} = compile(text); let n = 0, a = 0, b = 0; for (let i = 1; i < x.length; i++) if (x[i - 1] < 0 && x[i] >= 0) { n++; a ||= i; b = i; } return (n - 1) * rate / (b - a); };
+const period = (text, near) => {                 // autocorrelation peak, for sounds rich in overtones
+  const x = compile(text).pcm[0].subarray(500, 4500), at = l => { let s = 0; for (let i = 0; i + l < x.length; i++) s += x[i] * x[i + l]; return s / (x.length - l); };
+  const l = Array.from({length: Math.ceil(near * .3) + 3}, (_, i) => Math.floor(near * .85) + i).reduce((b, l) => at(l) > at(b) ? l : b), [u, v, w] = [at(l - 1), at(l), at(l + 1)];
+  return l + (u - w) / (2 * (u - 2 * v + w));
+};
+for (const note of ['C3', 'F#3', 'A4', 'C5']) for (const extra of ['', ' .5', ' .9 .995', ' 1 1']) {
+  const want = 8000 / midiHz(noteMidi(note)), got = period(`samples 8000\npluck ${note}${extra} noise 9000 3`, want), cents = 1200 * Math.log2(want / got);
+  assert.ok(Math.abs(cents) < 12, `pluck ${note}${extra}: ${cents.toFixed(1)} cents off`);
+}
 for (const note of ['C3', 'F#3', 'A4', 'D6']) for (const text of [`tones ${note}:9000:3`, `tones 300:9000:3 play ${note}`]) {
   const cents = 1200 * Math.log2(heard(text) / midiHz(noteMidi(note)));
   assert.ok(Math.abs(cents) < 8, `${text}: ${cents.toFixed(1)} cents off`);
@@ -66,6 +75,12 @@ for (const chord of ['C3 G3 E4 B4', 'C4 E4 G4', 'A3 C4 E4', 'C3 G3 C4']) {
 for (let i = 0; i < 25; i++) { const t = surprise(rnd); check(`surprise ${i}\n${t}`, t); assert.ok(!compile(t).wild); }
 for (const t of ['tones 300:30000:-1', 'drone 20 -2300 >> 11 noise 900', 'taps 5:-9 9:-9 >> 4 noise 9000', 'stereo mix\ntones 300:30000:2\npluck A3 noise 30000']) { assert.ok(compile(t).wild, t); check('tamed', tame(t)); assert.ok(!compile(tame(t)).wild); }
 assert.equal(tame(PRESETS.Overflow), null);
+const energy = (t, a, b) => compile(t).pcm[0].subarray(a, b).reduce((s, x) => s + x * x, 0);
+assert.ok(energy('pluck A3 .8 1 noise 9000', 16000, 24000) > 3 * energy('pluck A3 noise 9000', 16000, 24000), 'bright strings ring longer');
+assert.ok(energy('pluck A3 .8 .9 noise 9000', 4000, 8000) < energy('pluck A3 .8 1 noise 9000', 4000, 8000) / 9, 'ring shortens');
+for (const d of ['kick', 'tom', 'snap', 'hat']) for (const extra of ['', ' .5 4', ' 2 .5', ' 4 20', ' .25 .1']) { const t = tame(`samples 3000\ndrum ${d} 9000${extra}`); check(t, t); }
+check('rests', 'samples 2000\nframes 4\ntaps 7:-5 19:-6 >> 4 noise 9000 play {x ~}');
+assert.deepEqual(compile('opus\nhello there').marks.map(m => m[0]), [0, 0, 2, 3, 5, 6, 7].filter((_, i) => i));
 check('muted', 'mute drone 32 -9999 >> 11 noise 5\npluck A3 noise 900');
 assert.ok(!compile(tame('tones 523:32735:1.6 1407:32735:.9 2890:32735:.5')).wild);
 // No pile of tones may blow up, however awkward

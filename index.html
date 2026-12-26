@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<title>Codec art playground</title>
-<meta name="claude:search" content="A hands-on synthesizer for codec art, like JPEG XL art but for sound. Drag tones on a large spectrogram, move sliders, and paint melodies and drums on a note grid; the page builds a tiny real FLAC file whose decoder makes the audio. Includes presets, a surprise button, mutate, undo, an editable patch language, the file's bytes colored by role, and shareable links. Can also play text as an Opus file.">
+<title>Codec music playground</title>
+<meta name="claude:search" content="A hands-on synthesizer for codec music, like JPEG XL art but for sound. Drag tones on a large spectrogram, move sliders, and paint melodies and drums on a note grid; the page builds a tiny real FLAC file whose decoder makes the audio. Includes presets, a surprise button, mutate, undo, an editable patch language, the file's bytes colored by role, and shareable links. Can also play text as an Opus file.">
 <meta name="description" content="Make sounds that fit in a few hundred bytes. The file stores no recording, only a rule for guessing the next sample.">
-<meta property="og:title" content="Codec art playground">
+<meta property="og:title" content="Codec music playground">
 <meta property="og:description" content="Make sounds that fit in a few hundred bytes. The file stores no recording, only a rule for guessing the next sample.">
-<meta property="og:image" content="https://hcohm.github.io/exploriong-audio/assets/playground.png">
+<meta property="og:image" content="https://hcohm.github.io/codec-music/assets/playground.png">
 <link rel="icon" href="assets/icon.svg">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;600;700&family=Martian+Mono:wght@400;600&display=swap">
@@ -40,13 +40,18 @@ input{accent-color:var(--go)}input[type=checkbox]{width:20px;height:20px;flex:no
 #head{position:absolute;inset-block:0;left:0;width:2px;background:var(--go);display:none;pointer-events:none}
 .axis{position:absolute;right:8px;font-size:14px;padding:0 6px;background:var(--r0);border-radius:3px;font-variant-numeric:tabular-nums;pointer-events:none}
 #hi{top:6px}#lo{bottom:6px}
-.dot{position:absolute;width:44px;height:44px;min-height:0;margin:-22px 0 0 -22px;padding:0;border:0;background:none;touch-action:none;cursor:grab;color:var(--ongo)}
-.dot::before{content:"";position:absolute;inset:11px;border-radius:50%;background:var(--v);border:2.5px solid var(--r0);box-shadow:0 0 0 1.5px var(--v)}
-.dot:active{cursor:grabbing}.dot:hover::before,.dot:active::before{inset:8px}
-.dot span{position:absolute;top:10px;right:42px;font-size:14px;line-height:24px;padding:0 6px;border-radius:3px;background:var(--v);color:var(--onv);white-space:nowrap}
-.dot.left span{right:auto;left:42px}
+.item{position:absolute;min-height:0;padding:0;border:0;background:none;touch-action:none;cursor:grab;color:var(--onv);transform:translate(-50%,-50%)}
+.item:active{cursor:grabbing}.item span{position:absolute;font-size:14px;line-height:22px;padding:0 6px;border-radius:3px;background:var(--v);color:var(--onv);white-space:nowrap;pointer-events:none}
+.dot{width:44px;height:44px}
+.dot::before{content:"";position:absolute;inset:0;margin:auto;width:var(--s);height:var(--s);border-radius:50%;background:var(--v);border:2.5px solid var(--r0);box-shadow:0 0 0 1.5px var(--v)}
+.dot span{top:11px;right:42px}.dot.left span{right:auto;left:42px}
+.note{height:26px}.note::before{content:"";position:absolute;inset:5px 1px;border-radius:4px;background:color-mix(in srgb,var(--v) 70%,transparent);border:2px solid var(--v)}
+.note span{display:none;bottom:25px;left:50%;transform:translateX(-50%)}.note.low span{bottom:auto;top:25px}.note:hover span,.note.sel span{display:block}
+.item.other{opacity:.7}.item.sel{z-index:2;opacity:1}.item:hover{z-index:3}
+.item.sel::before{outline:3px solid var(--ink);outline-offset:1px}
 .v0{--v:var(--go);--onv:var(--ongo)}.v1{--v:var(--two);--onv:var(--ontwo)}
-#hint{padding-top:10px;max-width:none}
+#seek{display:block;width:100%;height:28px;margin:0;border-radius:0;cursor:pointer}
+#tools{padding-top:8px;min-height:52px}#tools p{max-width:none}
 #bar{padding-block:10px 12px}
 #play{min-width:96px}
 #size{font-size:clamp(22px,2.8vw,30px);font-weight:700;line-height:1.1;margin-inline-end:auto;font-variant-numeric:tabular-nums}
@@ -59,7 +64,7 @@ input{accent-color:var(--go)}input[type=checkbox]{width:20px;height:20px;flex:no
 .panel>.row:first-child{margin-bottom:10px}
 .panel h2{margin-inline-end:auto;display:flex;align-items:center;gap:10px}
 .voice h2::before{content:"";width:16px;height:16px;border-radius:50%;background:var(--v)}
-.voice input{accent-color:var(--v)}
+.voice input{accent-color:var(--v)}#tools .v0[aria-pressed=true]{background:var(--go);border-color:var(--go);color:var(--ongo)}#tools .v1[aria-pressed=true]{background:var(--two);border-color:var(--two);color:var(--ontwo)}
 .panel button,.panel select{background:var(--r0)}.panel button[aria-pressed=true]{background:var(--ink)}
 .off .body{opacity:.4}
 .ctl{display:grid;grid-template-columns:6.2em minmax(0,1fr) 8.2em;gap:10px;min-height:38px}
@@ -69,7 +74,7 @@ input{accent-color:var(--go)}input[type=checkbox]{width:20px;height:20px;flex:no
 .body>.row{margin-top:10px}
 #globals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:2px 34px}
 #globals .ctl{grid-template-columns:7em minmax(0,1fr) 7.6em}
-#grid{overflow-x:auto;margin-top:12px;padding-bottom:6px;touch-action:pan-x pan-y}
+#grid{overflow:auto;max-height:430px;margin-top:12px;padding-bottom:6px;touch-action:pan-x pan-y}
 #cells{display:grid;gap:2px;position:relative;min-width:max-content}
 #cells b{position:sticky;left:0;z-index:2;background:var(--field);font-size:14px;line-height:24px;font-weight:600;padding-right:8px}
 #cells button{min-height:0;height:24px;min-width:26px;padding:0;border:0;border-radius:3px;background:var(--r0)}
@@ -78,10 +83,14 @@ input{accent-color:var(--go)}input[type=checkbox]{width:20px;height:20px;flex:no
 #cells button.ghost{box-shadow:inset 0 0 0 2.5px var(--g)}
 #cells button.on{background:var(--v)}
 #beat{position:absolute;inset-block:0;width:26px;border-inline:2px solid var(--ink);pointer-events:none;display:none;border-radius:3px}
+#spell{height:44px;width:11em;padding:0 12px;border:1.5px solid var(--line);border-radius:6px;background:var(--r0);font-weight:600}
+#chips{display:flex;flex-wrap:wrap;gap:4px;max-height:330px;overflow:auto;margin-top:10px;padding:4px}
+#chips button{min-height:36px;padding:0 9px;touch-action:pan-y}
+#chips button.now{background:var(--go);color:var(--ongo);border-color:var(--go)}#chips i{flex-basis:100%;height:0}
 #cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:28px;padding-block:0 36px}
 #cols h2{margin-bottom:10px}
 textarea{display:block;width:100%;height:240px;resize:vertical;padding:14px;border:1.5px solid var(--line);border-radius:6px;background:var(--field);line-height:1.6;white-space:pre;overflow:auto;tab-size:2}
-#words{white-space:pre-wrap;height:300px;background:var(--r0);font-family:inherit}
+#words{white-space:pre-wrap;height:220px;margin-top:14px;background:var(--r0);font-family:inherit}
 #bytes{height:240px;overflow:auto;font-size:14px;line-height:1.75;overflow-wrap:anywhere;white-space:pre-wrap}
 #key{margin-top:10px}#key b{white-space:nowrap}
 .k0{color:var(--c0)}.k1{color:var(--c1)}.k2{color:var(--c2);font-weight:600}.k3{color:var(--c3);font-weight:600}.k4{color:var(--c4);font-weight:600}.k5{color:var(--c5)}
@@ -92,13 +101,14 @@ code{font-size:14px}dt code{font-weight:600;display:block}dd{margin:0;max-width:
 @media(max-width:760px){dl{display:block}dd{margin:2px 0 14px}#size{width:100%}.ctl,#globals .ctl{grid-template-columns:5.2em minmax(0,1fr) 6.6em;gap:8px}}
 </style></head><body>
 <header>
-<h1>Codec art playground</h1>
+<h1>Codec music playground</h1>
 <p>Make sounds that fit in a few hundred bytes. The file stores no recording, only a rule for guessing the next sample, and the audio decoder does the rest.</p>
 <nav id="presets" class="row" aria-label="Presets"><button id="surprise">Surprise me</button></nav>
 </header>
-<div id="view"><canvas id="spec" role="img" aria-label="Spectrogram of the decoded sound"></canvas><div id="dots"></div><div id="head"></div><span id="hi" class="axis"></span><span id="lo" class="axis"></span></div>
+<div id="view"><canvas id="spec" role="img" aria-label="Spectrogram of the decoded sound"></canvas><div id="items"></div><div id="head"></div><span id="hi" class="axis"></span><span id="lo" class="axis"></span></div>
+<input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="Play from">
 <main>
-<p id="hint"></p>
+<div id="tools" class="row"></div>
 <div id="bar" class="row">
 <div id="size"></div>
 <button id="play">Play</button>
@@ -127,12 +137,12 @@ code{font-size:14px}dt code{font-weight:600;display:block}dd{margin:0;max-width:
 <dl>
 <dt><code>tones C5:7000:1.6 1407:4200</code></dt><dd>Decaying sines as pitch:loudness:seconds, up to 16. Pitch is a note or a frequency. Leave out the seconds to ring forever; make them negative to grow. Add <code>&gt;&gt; 11</code> to round the weights to that many bits yourself.</dd>
 <dt><code>tones … play {C4 E4 ~ G4}</code></dt><dd>Slides the whole stack so that its first tone lands on each note.</dd>
-<dt><code>pluck A3 noise 1300 7</code></dt><dd>A string, set off by a burst of noise with a loudness and a seed. A number instead of a note is half the string's period in samples.</dd>
+<dt><code>pluck A3 .5 .99 noise 1300 7</code></dt><dd>A string, set off by a burst of noise with a loudness and a seed. The two optional numbers are brightness, from 0 to 1, and how much is kept on each trip along the string. A number instead of a note is half the string's period in samples.</dd>
 <dt><code>drone C3 -2054 &gt;&gt; 11 noise 5 2</code></dt><dd>A loop with exact feedback, here −2054/2¹¹. Below 1 it fades, above 1 it grows.</dd>
-<dt><code>drum {kick hat ~ snap} 9000</code></dt><dd>A drum and its loudness: kick, tom, snap or hat.</dd>
+<dt><code>drum {kick hat ~ snap} 9000 1 2</code></dt><dd>A drum, its loudness, and two optional multipliers for tuning and ring. The drums are kick, tom, snap and hat.</dd>
 <dt><code>taps 7:-5 19:-6 31:-5 &gt;&gt; 4 noise 9000 4</code></dt><dd>The raw predictor, as distance back:weight. If the weights add up to no more than 2 to the shift, ignoring signs, it can't blow up. Use <code>start 0 5 9…</code> in place of noise to set the first samples yourself.</dd>
 <dt><code>poly 0 1 3</code></dt><dd>FLAC's built-in curve through 1 to 4 starting samples. It soon leaves the legal range and wraps, which breaks the spec.</dd>
-<dt><code>frames 8</code><code>pluck {A3 E4 ~ C4} noise 900</code></dt><dd>Each frame restarts the voices. Braces pick the next value each frame and then cycle; ~ is a rest.</dd>
+<dt><code>frames 8</code><code>pluck {A3 E4 ~ C4} noise 900</code></dt><dd>Each frame restarts the voices. Braces pick the next value each frame and then cycle; ~ is a rest. For echoes and curves, write <code>play {x ~}</code>.</dd>
 <dt><code>rate 8000</code><code>bits 16</code><code>samples 65535</code></dt><dd>Sample rate, bit depth, and samples per frame.</dd>
 <dt><code>stereo mix</code><code>mute pluck A3 noise 900</code></dt><dd>Mix puts both voices in both ears, using FLAC's mid/side transform. Mute silences a voice.</dd>
 <dt><code>opus</code></dt><dd>On the first line, this makes everything below it the audio data of an Opus file. A packet starts at each space and at letters such as d, h, l, p, t and x, which happen to be valid packet headers.</dd>
@@ -284,11 +294,11 @@ function fit(parts, rate, samples, top = 32768) {
 }
 
 /** One voice line, braces already expanded -> {fixed, start, coefs, shift, note} */
-const DRUMS = {
-  kick: (a) => `tones 62:${a}:.06`,
-  tom: (a) => `tones 150:${a}:.09`,
-  snap: (a) => `taps 23:-7 31:-7 >> 4 noise ${a} 3`,
-  hat: (a, rate) => `tones ${rate * .41}:${a / 2}:.008`,
+const DRUMS = {                         // loudness, sample rate, tuning, ring
+  kick: (a, rate, t, r) => `tones ${62 * t}:${a}:${.06 * r}`,
+  tom: (a, rate, t, r) => `tones ${150 * t}:${a}:${.09 * r}`,
+  snap: (a, rate, t, r) => { const far = k => Math.max(2, Math.min(32, Math.round(k / t))), w = Math.round(64 * .875 ** (1 / r)); return `taps ${far(23)}:-${w} ${far(31) === far(23) ? far(23) - 1 : far(31)}:-${w} >> 7 noise ${a} 3`; },
+  hat: (a, rate, t, r) => `tones ${Math.min(.48, .41 * t ** .3) * rate}:${a / 2}:${.008 * r}`,
 };
 function voice(line, rate, samples, top) {
   const {kind, args: w, ...opt} = splitVoice(line);
@@ -317,7 +327,7 @@ function voice(line, rate, samples, top) {
 
   if (kind === 'drum') {
     if (!Object.hasOwn(DRUMS, w[0])) throw Error(`drum is one of ${Object.keys(DRUMS).join(', ')}`);
-    return voice(DRUMS[w[0]](Math.round(number(w[1], 'loudness', 0, 2 ** 23, false)), rate), rate, samples, top);
+    return voice(DRUMS[w[0]](Math.round(number(w[1], 'loudness', 0, 2 ** 23, false)), rate, number(w[2] ?? 1, 'tuning', .25, 4, false), number(w[3] ?? 1, 'ring', .1, 20, false)), rate, samples, top);
   }
   if (kind === 'poly') {
     if (w.length < 1 || w.length > 4) throw Error('poly needs 1 to 4 samples');
@@ -326,8 +336,13 @@ function voice(line, rate, samples, top) {
   }
   if (kind === 'pluck') {
     const [p, f] = loop(31 - 1 / 64 * (w[0] && noteMidi(w[0]) !== null)), order = p + (f ? 2 : 1);
-    return f ? {start: seeded(order), shift: 8, coefs: sparse(order, [[p - 1, f - 64], [p, f - 128], [p + 1, -f - 64], [p + 2, -f]])}
-      : {start: seeded(order), shift: 2, coefs: sparse(order, [[p - 1, -1], [p, -2], [p + 1, -1]])};
+    const bright = number(w[1] ?? 0, 'brightness', 0, 1, false), ring = number(w[2] ?? 1, 'ring', 0, 1, false);
+    if (!bright && ring === 1 && !f) return {start: seeded(order), shift: 2, coefs: sparse(order, [[p - 1, -1], [p, -2], [p + 1, -1]])};
+    // Averaging neighbours dulls the string on every trip; brightness averages less. Weights add up to exactly -ring.
+    const one = bright || ring < 1 ? 8192 : 256, sum = Math.round(one * ring), side = one * ring * (1 - bright) / 4, mid = one * ring * (1 + bright) / 2, g = f / 64;
+    const ks = [side * (1 - g), 0, side * (1 - g) + mid * g, side * g].map(Math.round);
+    ks[1] = sum - ks[0] - ks[2] - ks[3];
+    return {start: seeded(order), shift: Math.log2(one), coefs: sparse(order, [p - 1, p, p + 1, p + 2].map((lag, i) => [lag, -ks[i]]).slice(0, f ? 4 : 3))};
   }
   if (kind === 'drone') {
     const [p, f] = loop(32), gain = number(w[1], 'feedback'), b = Math.round(gain * f / 64);
@@ -542,7 +557,8 @@ function compileFlac(text) {
 function compileOpus(text) {
   let data = [...new TextEncoder().encode(text.replace(/^\s*opus[^\n]*\n?/, ''))];
   if (!data.length) throw Error('Write some text under the opus line');
-  if (data[0] & 3) data.unshift(32);
+  const pad = data[0] & 3 ? 1 : 0;
+  if (pad) data.unshift(32);
   const cuts = data.flatMap((b, i) => b & 3 ? [] : [i]).concat(data.length);
   const packets = cuts.slice(1).map((end, i) => data.slice(cuts[i], end));
   if (packets.some(p => p.length > 254)) throw Error('More than 254 letters without a packet header; add a space');
@@ -553,6 +569,8 @@ function compileOpus(text) {
   const le = (v, n) => Array.from({length: n}, (_, i) => Math.floor(v / 256 ** i) & 255);
   const pages = [[[[...ascii('OpusHead'), 1, 2, 0, 0, ...le(48000, 4), ...le(-6 * 256 & 0xFFFF, 2), 0]], 0],
     [[[...ascii('OpusTags'), ...le(0, 8)]], 0]];
+  const marks = [];                     // [byte offset in the text, seconds], one per packet
+  packets.reduce((t, p, i) => { marks.push([cuts[i], t / 48000]); return t + length(p); }, 0);
   let pos = 0;
   for (let i = 0; i < packets.length; i += 255) {
     const chunk = packets.slice(i, i + 255);
@@ -568,7 +586,7 @@ function compileOpus(text) {
     bytes.push(...page);
     tags.push(...head.map((_, i) => i > 21 && i < 26 ? SUM : HEAD), ...chunk.flatMap(p => p.map((_, i) => seq < 2 ? HEAD : i ? PRED : START)));
   });
-  return {kind: 'opus', bytes: Uint8Array.from(bytes), tags, audio: null, rate: 48000, wild: null, seconds: total / 48000};
+  return {kind: 'opus', bytes: Uint8Array.from(bytes), tags, marks: marks.map(([b, t]) => [Math.max(0, b - pad), t]), audio: null, rate: 48000, wild: null, seconds: total / 48000};
 }
 
 const compile = text => (/^\s*opus\b/.test(text) ? compileOpus : compileFlac)(text);
@@ -701,9 +719,9 @@ function mutate(text, rnd = Math.random) {
 {
 const $ = id => document.getElementById(id), src = $('src'), canvas = $('spec'), view = $('view'), root = document.documentElement;
 const framed = self !== top;            // published pages run in a sandboxed frame with its own address
-const HOME = framed ? 'https://hcohm.github.io/exploriong-audio/' : location.href.split('#')[0];
+const HOME = framed ? 'https://hcohm.github.io/codec-music/' : location.href.split('#')[0];
 let art = null, buffer = null, patch = null, wanted = false, ctx = null, master = null, node = null, t0 = 0, ownHash = '';
-let shown = '', limited = '', from = '', past = [], future = [], lastKey = '', lastAt = 0, busy = false, again = false, hashTimer = 0;
+let shown = '', limited = '', grabbed = null, preview = null, picked = '', past = [], future = [], lastKey = '', lastAt = 0, busy = false, again = false, hashTimer = 0;
 let sel = 0, scale = 'Minor pentatonic', key = 0, base = 48;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 function h(tag, props = {}, ...kids) {
@@ -734,20 +752,21 @@ async function unpack(hash) {
 function change(next, id = '') {
   if (next === shown) return;
   const now = performance.now();
-  if (!id || id !== lastKey || now - lastAt > 900) { from = shown; past.push(shown); if (past.length > 300) past.shift(); }
+  if (!id || id !== lastKey || (grabbed === null && now - lastAt > 900)) { past.push(shown); if (past.length > 300) past.shift(); }
   lastKey = id; lastAt = now; future = [];
   put(next);
 }
 function put(text) { shown = text; if (src.value !== text) src.value = text; $('undo').disabled = !past.length; $('redo').disabled = !future.length; refresh(); }
 function travel(from, to) { if (!from.length) return; to.push(shown); lastKey = ''; put(from.pop()); }
-/** Change the patch as a structure, then turn things down if that made it too loud. Sliders and dots set absolute
-    values, so while one moves, start over from the patch it started on: other voices get their loudness back. */
+/** Change the patch as a structure, then turn things down if that made it too loud. While a slider or a note is
+    held, absolute edits start over from the patch it was grabbed in, so passing through somewhere leaves no trace. */
 function edit(id, fn, absolute = false) {
   let p;
-  try { p = parse(absolute && id === lastKey && performance.now() - lastAt < 900 ? from : shown); } catch { return; }
+  try { p = parse(absolute && grabbed !== null ? grabbed : shown); } catch { return; }
   fn(p);
   let next = write(p);
   if (!p.voices.some(v => v.kind === 'poly')) try { const t = tame(next) ?? next; if (t !== next) limited = t; next = t; } catch { /* shown as an error below */ }
+  preview ??= [0, 1.6];
   change(next, id);
 }
 
@@ -809,17 +828,34 @@ function showBytes({bytes, tags, kind}) {
 }
 
 // ---- playback, with loud files turned down and short fades between versions ----
+function sound() {                      // browsers only allow this from a click or key
+  if (!ctx) { ctx = new AudioContext(); master = ctx.createGain(); master.gain.value = $('vol').value ** 2; master.connect(ctx.destination); }
+  ctx.resume();
+}
+let snip = null;
+/** When nothing is playing, let the change just made be heard: [start, length] in seconds. */
+function audition() {
+  if (!preview || node || !buffer || !ctx || grabbed !== null) return;
+  const [from, length] = preview, source = ctx.createBufferSource(), fade = ctx.createGain(), t = ctx.currentTime, long = Math.min(length, buffer.duration - from);
+  preview = null;
+  if (snip) { snip.gain.cancelScheduledValues(t); snip.gain.setTargetAtTime(0, t, .008); }
+  snip = fade; source.buffer = buffer; source.connect(fade).connect(master);
+  fade.gain.setValueAtTime(buffer.level, t); fade.gain.setValueAtTime(buffer.level, t + long * .8); fade.gain.linearRampToValueAtTime(0, t + long);
+  source.start(t, from, long);
+}
 function stop() {
   if (node) { const {source, fade} = node; node = null; source.onended = null; fade.gain.setTargetAtTime(0, ctx.currentTime, .008); source.stop(ctx.currentTime + .06); }
   $('play').textContent = 'Play'; $('head').style.display = 'none';
   if ($('beat')) $('beat').style.display = 'none';
+  for (const c of document.querySelectorAll('#chips .now')) c.classList.remove('now');
 }
 function play(from = 0) {
   wanted = !buffer;                     // still decoding: refresh() starts it
-  if (!ctx) { ctx = new AudioContext(); master = ctx.createGain(); master.gain.value = $('vol').value ** 2; master.connect(ctx.destination); }
-  ctx.resume();
+  sound();
+  preview = null;
   if (!buffer) return;
   stop();
+  if (snip) { snip.gain.cancelScheduledValues(ctx.currentTime); snip.gain.setTargetAtTime(0, ctx.currentTime, .008); snip = null; }
   const source = ctx.createBufferSource(), fade = ctx.createGain();
   source.buffer = buffer; source.loop = $('loop').checked; source.onended = stop;
   source.connect(fade).connect(master);
@@ -835,6 +871,8 @@ function tick() {
   if (!node) return;
   const at = where() / node.source.buffer.duration, beat = $('beat');
   $('head').style.transform = `translateX(${at * view.clientWidth}px)`;
+  if (document.activeElement !== $('seek') || grabbed === null) $('seek').value = at;
+  lightWord(at * node.source.buffer.duration);
   if (beat && patch?.o.frames > 1) {
     const cell = $('cells').querySelector(`[data-c="${Math.floor(at * patch.o.frames)}"]`);
     if (cell) { beat.style.display = 'block'; beat.style.left = cell.offsetLeft + 'px'; beat.style.width = cell.offsetWidth + 'px'; }
@@ -856,9 +894,9 @@ async function pass(text) {
   const opus = /^\s*opus\b/.test(text);
   let next;
   try { patch = opus ? null : parse(text); controls(); next = compile(text); }
-  catch (e) { status(e.message, true, !!e.over); dots(); return; }        // keep the last good sound
+  catch (e) { status(e.message, true, !!e.over); items(); return; }       // keep the last good sound
   const show = () => {
-    art = next; redraw(); showBytes(art); dots();
+    art = next; redraw(); showBytes(art); items();
     $('size').textContent = `${art.bytes.length.toLocaleString()} bytes, ${art.seconds.toFixed(1)} seconds`;
     $('lo').textContent = `${art.seconds.toFixed(1)} s`;
   };
@@ -882,7 +920,7 @@ async function pass(text) {
   else if (limited === text) status('That was too much for the format, so loudness, ring or growth was reduced to fit.');
   else if (art.note) status(art.note);
   else status(refused ? `This browser's decoder refused the file; you hear a simulation.` : `Valid ${art.kind === 'flac' ? 'FLAC' : 'Opus'}, played by your browser's own decoder.`, refused);
-  if (node || wanted) play(node ? where() : 0);
+  if (node || wanted) play(node ? where() / node.source.buffer.duration * decoded.duration : 0); else audition();
   clearTimeout(hashTimer);
   hashTimer = setTimeout(async () => { const s = '#' + await pack(shown); if (location.hash !== s) { ownHash = s; location.replace(s); } }, 400);
 }
@@ -894,74 +932,136 @@ const loopLength = (v, o) => { const s = spread(v.args[0]).find(x => x !== '~') 
 function setGrowth(v, o, x) { const sign = Math.sign(v.args[1]) || -1; v.args[1] = String(sign * Math.min(16383, Math.round(8192 * Math.exp(x * loopLength(v, o) / o.samples)))); v['>>'] = ['13']; }
 const hzOf = (s, o, looped) => { const m = noteMidi(s); return m !== null ? midiHz(m) : looped ? o.rate / 2 / Number(s) : Number(s); };
 const called = hz => { const m = hzMidi(hz), n = Math.round(m); return noteName(n) + (Math.abs(m - n) > .08 ? (m > n ? ' +' : ' −') + Math.round(Math.abs(m - n) * 100) + '¢' : ''); };
+const DRUM_UP = {hat: .9, snap: .64, tom: .36, kick: .1};
+const pitched = v => ['tones', 'pluck', 'drone'].includes(v.kind), steps = (v, o) => { const s = pitched(v) || v.kind === 'drum' ? spread(asNotes(v, o)) : spread(v.play?.[0] ?? 'x'); return Array.from({length: o.frames}, (_, i) => s[i % s.length]); };
+function setStep(v, o, c, value) { const s = steps(v, o); s[c] = value; setSlot(v, gather(s)); }
+const drumAt = up => Object.keys(DRUM_UP).reduce((b, d) => Math.abs(DRUM_UP[d] - up) < Math.abs(DRUM_UP[b] - up) ? d : b);
+const inScale = m => SCALES[scale].includes((((m - key) % 12) + 12) % 12);
+function noteAt(v, o, up) {             // the nearest note of the scale that this instrument can play
+  const lo = lowest(v, o), hi = highest(v, o), at = clamp(hzMidi(toHz(up)), lo, hi);
+  for (let d = 0; d < 13; d++) for (const m of [Math.round(at) + d, Math.round(at) - d]) if (m >= lo && m <= hi && inScale(m)) return noteName(m);
+  return noteName(clamp(Math.round(at), lo, hi));
+}
+/** Everything that can be grabbed on the picture: tones in a long sound, notes in a melody. */
 function handles() {
-  if (!patch || patch.o.frames > 1) return [];
+  if (!patch) return [];
   const {o} = patch;
+  if (o.frames > 1) return patch.voices.flatMap((v, i) => v.muted || !(pitched(v) || v.kind === 'drum') ? [] : steps(v, o).flatMap((s, c) => s === '~' ? [] : [{
+    i, id: `${i}:${c}`, step: c, x: (c + .5) / o.frames, up: v.kind === 'drum' ? DRUM_UP[s] : toUp(midiHz(noteMidi(s))), label: `${s}, step ${c + 1}`,
+    move(v, o, x, up) { const to = clamp(Math.floor(x * o.frames), 0, o.frames - 1), n = v.kind === 'drum' ? drumAt(up) : noteAt(v, o, up); setStep(v, o, c, '~'); setStep(v, o, to, n); picked = `${i}:${to}`; preview = [to * o.samples / o.rate, o.samples / o.rate]; },
+    remove(p) { setStep(p.voices[i], p.o, c, '~'); },
+    nudge(v, o, dx, dy) { const all = v.kind === 'drum' ? ['kick', 'tom', 'snap', 'hat'] : Array.from({length: highest(v, o) - lowest(v, o) + 1}, (_, k) => lowest(v, o) + k).filter(m => inScale(m) || noteName(m) === s).map(noteName), to = clamp(c + dx, 0, o.frames - 1); setStep(v, o, c, '~'); setStep(v, o, to, all[clamp(all.indexOf(s) + dy, 0, all.length - 1)]); picked = `${i}:${to}`; preview = [to * o.samples / o.rate, o.samples / o.rate]; },
+  }]));
   return patch.voices.flatMap((v, i) => {
     if (v.muted || joinVoice(v).includes('{')) return [];
     if (v.kind === 'tones' && !v.play) return v.args.map((a, k) => {
-      const [p, , sec] = a.split(':'), hz = hzOf(p, o);
-      return {i, k, hz, x: sec === undefined || sec < 0 ? 1 : sec / seconds(),
-        move(v, o, x, hz) { const q = v.args[k].split(':'); q[0] = String(hz); if (x !== null) { if (x > .97) q.length = 2; else q[2] = String(+(Math.max(.004, x) * seconds()).toPrecision(2)); } v.args[k] = q.join(':'); delete v['>>']; }};
+      const [p, loud, sec] = a.split(':'), hz = hzOf(p, o), put = (v, o, x, hz) => { const q = v.args[k].split(':'); q[0] = String(nice(clamp(hz, 30, o.rate * .485))); if (x !== null) { if (x > .97) q.length = 2; else q[2] = String(+(Math.max(.004, x) * o.samples / o.rate).toPrecision(2)); } v.args[k] = q.join(':'); delete v['>>']; };
+      return {i, id: `${i}:${k}`, x: sec === undefined || sec < 0 ? 1 : sec * o.rate / o.samples, up: toUp(hz), label: called(hz), size: 12 + pct(Number(loud), o) * .2,
+        move: (v, o, x, up) => put(v, o, x, toHz(up)),
+        nudge(v, o, dx, dy) { const x = this.x; put(v, o, dx ? clamp(x + dx * .03, 0, 1) : null, dy ? midiHz(Math.round(hzMidi(hz)) + dy) : hz); },
+        remove: v.args.length > 1 ? p => { p.voices[i].args.splice(k, 1); delete p.voices[i]['>>']; } : null};
     });
-    if (v.kind === 'pluck' || v.kind === 'drone') return [{i, k: 0, hz: hzOf(v.args[0], o, true), x: v.kind === 'drone' && v['>>'] ? .5 + growth(v, o) / 24 : .06,
-      move(v, o, x, hz) { v.args[0] = noteName(clamp(Math.round(hzMidi(hz)), lowest(v, o), highest(o))); if (x !== null && v.kind === 'drone') setGrowth(v, o, clamp((x - .5) * 24, -10, 11)); }}];
-    return [];
+    if (v.kind !== 'pluck' && v.kind !== 'drone') return [];
+    const hz = hzOf(v.args[0], o, true), grow = v.kind === 'drone' && v['>>'];
+    return [{i, id: `${i}:0`, x: grow ? .5 + growth(v, o) / 24 : .06, up: toUp(hz), label: called(hz), size: 24, remove: null,
+      move(v, o, x, up) { v.args[0] = noteName(clamp(Math.round(hzMidi(toHz(up))), lowest(v, o), highest(v, o))); if (grow) setGrowth(v, o, clamp((x - .5) * 24, -10, 11)); },
+      nudge(v, o, dx, dy) { if (dy) v.args[0] = noteName(clamp(Math.round(hzMidi(hz)) + dy, lowest(v, o), highest(v, o))); if (dx && grow) setGrowth(v, o, clamp(growth(v, o) + dx * .5, -10, 11)); }}];
   });
 }
-let held = -1, grab = null;             // which dot is held, and where, until it really moves
-function dots() {
-  const all = handles(), box = $('dots');
-  while (box.children.length > all.length) box.lastChild.remove();
-  while (box.children.length < all.length) {
-    const n = box.children.length, dot = h('button', {}, h('span'));
-    const drag = e => {
-      const r = view.getBoundingClientRect(), d = handles()[n];
-      if (!d) return;
-      const x = clamp((e.clientX - r.left) / r.width, 0, 1), hz = clamp(toHz(clamp(1 - (e.clientY - r.top) / r.height, 0, 1)), 30, nyquist() * .97);
-      edit('dot' + n, p => d.move(p.voices[d.i], p.o, x, nice(hz)), true);
-    };
-    dot.onpointerdown = e => { dot.setPointerCapture(e.pointerId); held = n; grab = [e.clientX, e.clientY]; lastKey = ''; e.stopPropagation(); };
-    dot.onpointermove = e => { if (held === n && (!grab || Math.hypot(e.clientX - grab[0], e.clientY - grab[1]) > 3)) { grab = null; drag(e); } };
-    dot.onpointerup = dot.onpointercancel = () => { held = -1; };
-    dot.onclick = dot.ondblclick = e => e.stopPropagation();
-    dot.onkeydown = e => {
-      const by = {ArrowUp: [1, 0], ArrowDown: [-1, 0], ArrowRight: [0, .03], ArrowLeft: [0, -.03]}[e.key], d = handles()[n];
-      if (!by || !d) return;
-      e.preventDefault();
-      edit('dotkey' + n, p => d.move(p.voices[d.i], p.o, by[1] ? clamp(d.x + by[1], 0, 1) : null, by[0] ? nice(midiHz(Math.round(hzMidi(d.hz)) + by[0])) : nice(d.hz)));
-    };
-    box.append(dot);
-  }
-  all.forEach((d, n) => {
-    const e = box.children[n], x = clamp(d.x, .02, .98);
-    e.className = `dot v${d.i}${x < .3 ? ' left' : ''}`;
-    e.style.left = x * 100 + '%'; e.style.top = clamp(1 - toUp(d.hz), .03, .97) * 100 + '%';
-    e.firstChild.textContent = called(d.hz);
-    e.setAttribute('aria-label', `Voice ${d.i + 1}, ${called(d.hz)}, ${Math.round(d.hz)} hertz. Arrow keys change pitch and ring.`);
+let now = [], held = null, tapped = null;
+function items() {
+  now = handles();
+  const box = $('items');
+  while (box.children.length < now.length) box.append(h('button', {}, h('span')));
+  [...box.children].forEach((e, n) => {
+    const d = now[n];
+    e.hidden = !d;                      // hidden, never removed: a touch dies with the element it started on
+    if (!d) return;
+    const melody = d.step !== undefined, x = clamp(d.x, melody ? 0 : .02, melody ? 1 : .98);
+    e.className = `item v${d.i} ${melody ? 'note' : 'dot'}${x < .3 ? ' left' : ''}${d.up > .85 ? ' low' : ''}${d.id === picked ? ' sel' : ''}${melody && d.i !== sel ? ' other' : ''}`;
+    e.style.left = x * 100 + '%'; e.style.top = clamp(1 - d.up, .03, .97) * 100 + '%'; e.style.width = melody ? 100 / patch.o.frames + '%' : '';
+    e.style.setProperty('--s', (d.size ?? 0) + 'px');
+    e.firstChild.textContent = melody ? d.label.split(',')[0] : d.label;
+    e.setAttribute('aria-label', `Voice ${d.i + 1}, ${d.label}. Arrow keys move it, Delete removes it.`);
+    e.tabIndex = d.id === picked || (n === 0 && !now.some(d => d.id === picked)) ? 0 : -1;
   });
-  const tones = patch?.voices.some(v => v.kind === 'tones');
-  $('hint').textContent = !patch ? 'Click the picture to play from that point.'
-    : patch.o.frames > 1 ? 'Click the picture to play from that point. Paint notes in the grid below.'
-    : all.length ? `Drag a dot up or down for pitch${tones ? ', sideways for how long it rings. Double-click an empty spot to add a tone' : ''}. Click to play from there.` : 'Click the picture to play from that point.';
+  tools();
 }
-view.onclick = e => { if (art) play((e.clientX - view.getBoundingClientRect().left) / view.clientWidth * art.seconds); };
-view.ondblclick = e => {
-  if (!patch || patch.o.frames > 1) return;
-  const r = view.getBoundingClientRect(), i = [sel, 0, 1].find(i => patch.voices[i]?.kind === 'tones' && !patch.voices[i].play);
-  if (i === undefined) return;
-  const x = (e.clientX - r.left) / r.width;
-  edit('', p => addTone(p.voices[i], p.o, nice(clamp(toHz(1 - (e.clientY - r.top) / r.height), 30, nyquist() * .97)), x > .97 ? undefined : +(x * seconds()).toPrecision(2)));
+const canAdd = v => v && (patch.o.frames > 1 ? pitched(v) || v.kind === 'drum' : v.kind === 'tones' && !v.play && v.args.length < 16);
+function tools() {
+  const d = now.find(d => d.id === picked), box = $('tools'), v = patch?.voices[sel], melody = patch?.o.frames > 1;
+  const tip = !patch ? 'Click the picture to hear it from that word.'
+    : canAdd(v) ? `Click an empty spot to add a ${melody ? (v.kind === 'drum' ? 'drum' : 'note') : 'tone'}. Drag to move${melody ? '' : ': up for pitch, right to ring longer'}.`
+    : melody ? 'This instrument has no pitch. Switch its steps on and off in the grid below.'
+    : now.some(d => d.i === sel) ? `Drag the dot up for pitch${v.kind === 'drone' ? ', right to grow, left to fade' : ''}.` : 'Shape this voice with the sliders below.';
+  const sig = JSON.stringify([tip, sel, d?.id, d?.label, !!d?.remove, patch?.voices.map(v => v.kind)]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const focus = box.contains(document.activeElement) ? [...box.querySelectorAll('button')].indexOf(document.activeElement) : -1;
+  box.replaceChildren(...(patch?.voices.length > 1 ? patch.voices.map((v, i) => button(`${KINDS[v.kind] ?? v.kind} ${i + 1}`, () => choose(i), {className: `v${i}`, 'aria-pressed': i === sel, 'aria-label': `Edit voice ${i + 1}`})) : []),
+    ...(d ? [button('Delete', () => drop(d), {disabled: !d.remove}), h('strong', {textContent: d.label})] : []), h('p', {textContent: tip}));
+  if (focus >= 0) box.querySelectorAll('button')[focus]?.focus();
+}
+function choose(i) { if (i === sel) return; sel = i; picked = ''; controls(); items(); }
+function drop(d) { if (!d?.remove) return; picked = ''; edit('', p => d.remove(p)); preview = null; }
+const spot = e => { const r = view.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp(1 - (e.clientY - r.top) / r.height, 0, 1)]; };
+view.onpointerdown = e => {
+  if (e.button) return;
+  const el = e.target.closest('.item'), d = el && now[[...$('items').children].indexOf(el)];
+  tapped = [e.clientX, e.clientY];
+  held = d || null;
+  if (d) { view.setPointerCapture(e.pointerId); picked = d.id; if (d.i !== sel) { sel = d.i; controls(); } items(); el.focus({preventScroll: true}); e.preventDefault(); }
 };
+view.onpointermove = e => {
+  if (!held || (tapped && Math.hypot(e.clientX - tapped[0], e.clientY - tapped[1]) < 4)) return;
+  tapped = null;
+  const d = held, [x, up] = spot(e);
+  edit('item', p => d.move(p.voices[d.i], p.o, x, up), true);
+};
+view.onpointerup = e => {
+  const d = held, click = tapped && Math.hypot(e.clientX - tapped[0], e.clientY - tapped[1]) < 8;
+  held = tapped = null;
+  if (!click) return;
+  const [x, up] = spot(e);
+  if (d) { if (d.step !== undefined && !node) { grabbed = null; preview = [d.step * patch.o.samples / patch.o.rate, patch.o.samples / patch.o.rate]; audition(); } return; }
+  if (!patch) { play(x * art.seconds); return; }
+  if (!canAdd(patch.voices[sel])) { play(x * art.seconds); return; }
+  grabbed = null;
+  edit('', p => {
+    const v = p.voices[sel];
+    if (p.o.frames > 1) { const c = Math.min(p.o.frames - 1, Math.floor(x * p.o.frames)); setStep(v, p.o, c, v.kind === 'drum' ? drumAt(up) : noteAt(v, p.o, up)); picked = `${sel}:${c}`; preview = [c * p.o.samples / p.o.rate, p.o.samples / p.o.rate]; }
+    else { addTone(v, p.o, nice(clamp(toHz(up), 30, p.o.rate * .485)), x > .97 ? undefined : +(Math.max(.01, x) * seconds()).toPrecision(2)); picked = `${sel}:${v.args.length - 1}`; }
+  });
+};
+view.onpointercancel = () => { held = tapped = null; };
+$('items').onkeydown = e => {
+  const d = now[[...$('items').children].indexOf(e.target)], by = {ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowRight: [1, 0], ArrowLeft: [-1, 0]}[e.key];
+  if (!d) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); drop(d); return; }
+  if (!by) return;
+  e.preventDefault(); picked = d.id; sel = d.i;
+  edit('nudge', p => d.nudge(p.voices[d.i], p.o, ...by));
+  patch = parse(shown); items();
+  [...$('items').children][now.findIndex(d => d.id === picked)]?.focus({preventScroll: true});
+};
+$('items').onfocusin = e => { const d = now[[...$('items').children].indexOf(e.target)]; if (d && d.id !== picked) { picked = d.id; if (d.i !== sel) { sel = d.i; controls(); } items(); } };
+$('seek').oninput = () => { if (buffer) play(Number($('seek').value) * buffer.duration); };
+// A gesture lasts from press to release; sound starts once it ends
+addEventListener('pointerdown', () => { sound(); grabbed = shown; lastKey = ''; }, true);
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { grabbed = null; setTimeout(() => { if (!busy) audition(); }); }, false);
+addEventListener('blur', () => { grabbed = null; });
+addEventListener('keydown', sound, true);
 
 // ---- controls: every one reads from and writes to the patch text ----
 const KINDS = {tones: 'Tones', pluck: 'String', drone: 'Drone', drum: 'Drums', taps: 'Echoes', poly: 'Curve'};
 const top_ = o => 2 ** (o.bits - 1), pct = (amp, o) => Math.round(Math.sqrt(Math.abs(amp) / top_(o)) * 100), amp = (v, o) => Math.round(top_(o) * (v / 100) ** 2 * .999);
-const lowest = (v, o) => v.kind === 'tones' ? 36 : Math.ceil(hzMidi(o.rate / 2 / 30.98)), highest = o => Math.floor(hzMidi(Math.min(o.rate * .4, 4200)));
+const lowest = (v, o) => v.kind === 'tones' ? 36 : Math.ceil(hzMidi(o.rate / 2 / 30.98)), highest = (v, o) => Math.floor(hzMidi(Math.min(o.rate * (v.kind === 'tones' ? .45 : .24), 4200)));
+const fold = (m, lo, hi) => { while (m < lo) m += 12; while (m > hi) m -= 12; return m; };
 const seed = () => String(1 + Math.floor(Math.random() * 998));
 function addTone(v, o, hz, sec = 1.5) { if (v.args.length < 16) { v.args.push([hz, amp(32, o), ...(sec === undefined ? [] : [sec])].join(':')); delete v['>>']; } }
+const tunes = [];                       // each voice's last melody, so trying drums doesn't lose it
 function fresh(kind, o, melody) {       // a starting point for each instrument, keeping the melody if it has one
-  const low = lowest({kind}, o), a = p => String(amp(p, o)), notes = melody ? gather(spread(melody).map(s => s === '~' ? s : noteName(Math.max(low, noteMidi(s))))) : null;
+  const low = lowest({kind}, o), a = p => String(amp(p, o)), notes = melody ? gather(spread(melody).map(s => s === '~' ? s : noteName(fold(noteMidi(s), low, highest({kind}, o))))) : null;
   return {muted: false, kind, args: [], ...{
     tones: {args: [`C4:${a(50)}:1.2`, `G5:${a(35)}:.6`], ...(notes ? {play: [notes]} : {})},
     pluck: {args: [notes ?? noteName(Math.max(low, 57))], noise: [a(55), seed()]},
@@ -971,8 +1071,8 @@ function fresh(kind, o, melody) {       // a starting point for each instrument,
     poly: {args: ['0', '1', '3']},
   }[kind]};
 }
-const slot = v => v.kind === 'tones' ? v.play?.[0] : v.kind === 'pluck' || v.kind === 'drone' || v.kind === 'drum' ? v.args[0] : undefined;
-const setSlot = (v, s) => { if (v.kind === 'tones') { v.play = [s]; delete v['>>']; } else v.args[0] = s; };
+const slot = v => ['tones', 'taps', 'poly'].includes(v.kind) ? v.play?.[0] : v.args[0];
+const setSlot = (v, s) => { if (['tones', 'taps', 'poly'].includes(v.kind)) { v.play = [s]; delete v['>>']; } else v.args[0] = s; };
 const firstTone = a => (spread(a).find(x => x !== '~') ?? 'C4').split(':')[0];
 const asNotes = (v, o) => gather(spread(slot(v) ?? noteName(Math.round(hzMidi(hzOf(firstTone(v.args[0]), o)))))
   .map(s => s === '~' || noteMidi(s) !== null || v.kind === 'drum' ? s : noteName(Math.round(hzMidi(hzOf(s, o, v.kind !== 'tones'))))));
@@ -988,85 +1088,125 @@ function slider(id, label, min, max, step, read, set, text) {
 const button = (text, onclick, props = {}) => h('button', {textContent: text, onclick, ...props});
 const lengthText = s => s >= 10 ? `${Math.round(s)} s` : s >= 1 ? `${s.toFixed(1)} s` : `${Math.round(s * 1000)} ms`;
 
+/** Set one echo's strength (-1 to 1). The rest shrink to make room, so together they can never run away. */
+function share(v, k, x) {
+  const one = 2 ** v['>>'][0], w = v.args.map(a => a.split(':')[1] / one), rest = w.reduce((s, y, j) => s + (j === k ? 0 : Math.abs(y)), 0), fit = Math.min(1, (1 - Math.abs(x)) / (rest || 1));
+  v['>>'] = ['10'];
+  v.args = v.args.map((a, j) => `${a.split(':')[0]}:${Math.trunc((j === k ? x : w[j] * fit) * 1024)}`);
+}
+// A curve's samples as start, first, second and third difference, which is how it moves
+const bends = a => { let row = a.map(Number); const out = []; while (row.length) { out.push(row[0]); row = row.slice(1).map((x, i) => x - row[i]); } return out; };
+const unbend = d => { let row = [d.at(-1)]; for (let k = d.length - 2; k >= 0; k--) { const next = [d[k]]; for (const x of row) next.push(next.at(-1) + x); row = next; } return row.map(String); };
+/** Move a whole voice by semitones, stopping where the instrument runs out. */
+function transpose(i, by) {
+  const was = shown;
+  edit('', p => {
+    const v = p.voices[i], o = p.o;
+    if (o.frames > 1 || v.play || v.kind !== 'tones') {
+      const s = o.frames > 1 ? steps(v, o) : spread(asNotes(v, o)), m = s.map(noteMidi).filter(m => m !== null);
+      if (m.length && Math.max(...m) + by <= highest(v, o) && Math.min(...m) + by >= lowest(v, o)) setSlot(v, gather(s.map(n => n === '~' ? n : noteName(noteMidi(n) + by))));
+    } else {
+      const f = 2 ** (by / 12), hz = v.args.map(a => hzOf(a.split(':')[0], o) * f);
+      if (Math.min(...hz) >= 27 && Math.max(...hz) < o.rate * .485) { v.args = v.args.map((a, k) => { const q = a.split(':'); q[0] = noteMidi(q[0]) !== null ? noteName(noteMidi(q[0]) + by) : String(nice(hz[k])); return q.join(':'); }); delete v['>>']; }
+    }
+  });
+  aim();
+  if (shown === was) status(by > 0 ? "That's as high as this voice goes. Raise the sample rate for more room." : "That's as low as this voice goes." + (patch.voices[i].kind === 'tones' ? '' : ' Lower the sample rate for more room.'));
+}
 function voicePanel(v, i, count) {
   const V = p => p.voices[i], id = `v${i}`, body = h('div', {className: 'body'}), loud = (read, set) => slider(`${id}-loud`, 'Loudness', 0, 100, 1, p => pct(read(V(p)), p.o), (p, x) => set(V(p), String(amp(x, p.o))), x => `${x}%`);
   const pick = h('select', {'aria-label': `Instrument for voice ${i + 1}`}, ...Object.entries(KINDS).map(([k, t]) => h('option', {value: k, textContent: t})));
   pick.value = v.kind;
-  pick.onchange = () => edit('', p => { const old = V(p), s = ['tones', 'pluck', 'drone'].includes(old.kind) ? asNotes(old, p.o) : null; p.voices[i] = {...fresh(pick.value, p.o, s?.includes('{') || p.o.frames > 1 ? s : null), at: old.at, tail: old.tail}; });
+  pick.onchange = () => edit('', p => { const old = V(p), s = pitched(old) ? tunes[i] = asNotes(old, p.o) : tunes[i]; p.voices[i] = {...fresh(pick.value, p.o, s?.includes('{') || p.o.frames > 1 ? s : null, i), at: old.at, tail: old.tail}; });
   const mute = button('Mute', () => edit('', p => { V(p).muted = !V(p).muted; }));
   const panel = h('section', {className: `panel voice v${i}`}, h('div', {className: 'row'}, h('h2', {textContent: `Voice ${i + 1}`}), pick, mute,
     ...(count > 1 ? [button('Remove', () => { sel = 0; edit('', p => { p.voices.splice(i, 1); }); })] : [])), body);
   syncs.push(p => { mute.setAttribute('aria-pressed', V(p).muted); panel.classList.toggle('off', V(p).muted); });
   const noiseLoud = () => loud(v => v.noise[0], (v, a) => { v.noise[0] = a; });
   const reroll = text => h('div', {className: 'row'}, button(text, () => edit('', p => { V(p).noise[1] = seed(); })));
-  const notePitch = () => slot(v).includes('{') ? [] : [slider(`${id}-note`, 'Pitch', 24, 100, 1, p => Math.round(hzMidi(hzOf(slot(V(p)), p.o, true))),
-    (p, m) => setSlot(V(p), noteName(clamp(m, lowest(V(p), p.o), highest(p.o)))), (m, p) => `${noteName(m)}, ${Math.round(hzOf(slot(V(p)), p.o, true))} Hz`)];
+  const notePitch = () => slot(v).includes('{') ? [] : [slider(`${id}-note`, 'Pitch', lowest(v, patch.o), highest(v, patch.o), 1, p => Math.round(hzMidi(hzOf(slot(V(p)), p.o, true))),
+    (p, m) => setSlot(V(p), noteName(m)), (m, p) => `${noteName(m)}, ${Math.round(hzOf(slot(V(p)), p.o, true))} Hz`)];
 
   if (v.kind === 'tones') {
     v.args.forEach((a, k) => {
       if (a.includes('{')) { body.append(h('p', {textContent: `Tone ${k + 1} changes every step; edit it in the text below.`})); return; }
+      const tuned = !!v.play, base0 = p => hzOf(firstTone(V(p).args[0]), p.o);      // in a melody the notes set the pitch, so the other tones are relative
       const part = (p, j) => V(p).args[k].split(':')[j], put = (p, j, s) => { const q = V(p).args[k].split(':'); if (s === null) q.length = 2; else q[j] = s; V(p).args[k] = q.join(':'); if (j !== 1) delete V(p)['>>']; };
       body.append(h('div', {className: 'part'}, h('div', {},
-        slider(`${id}-p${k}`, 'Pitch', 28, 120, .1, p => hzMidi(hzOf(part(p, 0), p.o)), (p, m) => put(p, 0, String(nice(Math.min(midiHz(m), p.o.rate * .485)))), (_, p) => { const hz = hzOf(part(p, 0), p.o); return `${called(hz)}, ${Math.round(hz)} Hz`; }),
+        ...(tuned && !k ? [] : tuned ? [slider(`${id}-p${k}`, 'Overtone', .5, clamp(patch.o.rate * .485 / hzOf(firstTone(v.args[0]), patch.o), 1.5, 12), .01, p => hzOf(part(p, 0), p.o) / base0(p), (p, x) => put(p, 0, String(+Math.min(base0(p) * x, p.o.rate * .485).toFixed(1))), x => `${x.toFixed(2)} × the note`)] : [slider(`${id}-p${k}`, 'Pitch', 28, hzMidi(patch.o.rate * .48), .1, p => hzMidi(hzOf(part(p, 0), p.o)), (p, m) => put(p, 0, String(nice(Math.min(midiHz(m), p.o.rate * .485)))), (_, p) => { const hz = hzOf(part(p, 0), p.o); return `${called(hz)}, ${Math.round(hz)} Hz`; })]),
         slider(`${id}-a${k}`, 'Loudness', 0, 100, 1, p => pct(part(p, 1), p.o), (p, x) => put(p, 1, String(amp(x, p.o))), x => `${x}%`),
         slider(`${id}-r${k}`, 'Ring', 0, 100, 1, p => { const s = part(p, 2); return s === undefined || s < 0 ? 100 : clamp(Math.log(s / .005) / Math.log(20 / .005) * 99, 0, 99); },
           (p, x) => put(p, 2, x > 99 ? null : String(+(.005 * (20 / .005) ** (x / 99)).toPrecision(2))), (_, p) => { const s = part(p, 2); return s === undefined ? 'forever' : s < 0 ? 'grows' : lengthText(Number(s)); })),
         button('×', () => edit('', p => { V(p).args.splice(k, 1); delete V(p)['>>']; }), {'aria-label': `Remove tone ${k + 1}`, disabled: v.args.length < 2})));
     });
-    const step = by => edit('', p => { V(p).args = V(p).args.map(a => { const q = a.split(':'); if (!a.includes('{')) q[0] = String(nice(clamp(hzOf(q[0], p.o) * by, 30, p.o.rate * .485))); return q.join(':'); }); delete V(p)['>>']; });
-    body.append(h('div', {className: 'row'}, button('Add a tone', () => edit('', p => { const last = hzOf(firstTone(V(p).args.at(-1)), p.o); addTone(V(p), p.o, nice(last * 1.5 < p.o.rate * .45 ? last * 1.5 : last / 2.9)); })), button('Octave down', () => step(.5)), button('Octave up', () => step(2))));
+    body.append(h('div', {className: 'row'}, button('Add a tone', () => edit('', p => { const last = hzOf(firstTone(V(p).args.at(-1)), p.o); addTone(V(p), p.o, nice(last * 1.5 < p.o.rate * .45 ? last * 1.5 : last / 2.9)); })), ...(v.play || patch.o.frames > 1 ? [] : [button('Octave down', () => transpose(i, -12)), button('Octave up', () => transpose(i, 12))])));
   }
-  if (v.kind === 'pluck') body.append(...notePitch(), ...(v.noise ? [noiseLoud(), reroll('Pluck differently')] : []));
+  if (v.kind === 'pluck') {
+    const put = (p, j, x) => { const q = [V(p).args[0], V(p).args[1] ?? '0', V(p).args[2] ?? '1']; q[j] = String(+x.toFixed(4)); V(p).args = q[1] === '0' && q[2] === '1' ? [q[0]] : q; };
+    body.append(...notePitch(), ...(v.noise ? [noiseLoud()] : []),
+      slider(`${id}-bright`, 'Brightness', 0, 100, 1, p => Number(V(p).args[1] ?? 0) * 100, (p, x) => put(p, 1, x / 100), x => `${Math.round(x)}%`),
+      slider(`${id}-ring`, 'Ring', 0, 100, 1, p => 100 - Math.sqrt(1 - (V(p).args[2] ?? 1)) * 141.42, (p, x) => put(p, 2, 1 - ((100 - x) / 141.42) ** 2), x => x > 99 ? 'full' : x < 25 ? 'muted' : `${Math.round(x)}%`),
+      ...(v.noise ? [reroll('Pluck differently')] : []));
+  }
   if (v.kind === 'drone') body.append(...notePitch(), ...(v.noise ? [slider(`${id}-loud`, 'Starts at', 0, 100, 1, p => pct(V(p).noise[0], p.o), (p, x) => { V(p).noise[0] = String(Math.max(1, amp(x, p.o))); }, x => `${x}%`)] : []),
     slider(`${id}-grow`, 'Then', -10, 11, .1, p => growth(V(p), p.o), (p, x) => setGrowth(V(p), p.o, Math.abs(x) < .25 ? 0 : x), (_, p) => { const x = growth(V(p), p.o); return Math.abs(x) < .1 ? 'holds steady' : x > 0 ? `grows ${Math.exp(x) < 10 ? Math.exp(x).toFixed(1) : Math.round(Math.exp(x)).toLocaleString()}×` : `fades to ${Math.exp(x) < .01 ? 'nothing' : Math.round(Math.exp(x) * 100) + '%'}`; }),
     ...(v.noise ? [reroll('Change its color')] : []));
   if (v.kind === 'drum') {
     if (!v.args[0].includes('{')) { const s = h('select', {'aria-label': 'Drum'}, ...Object.keys(DRUMS).map(d => h('option', {value: d, textContent: d}))); s.onchange = () => edit('', p => { V(p).args[0] = s.value; }); syncs.push(p => { s.value = V(p).args[0]; }); body.append(h('div', {className: 'row'}, s)); }
-    body.append(loud(v => v.args[1], (v, a) => { v.args[1] = a; }));
+    const put = (p, j, x) => { const a = V(p).args; V(p).args = [a[0], a[1], a[2] ?? '1', a[3] ?? '1']; V(p).args[j] = String(+x.toPrecision(3)); };
+    const times = x => `${x < 1 ? x.toFixed(2) : +x.toFixed(1)}×`;
+    body.append(loud(v => v.args[1], (v, a) => { v.args[1] = a; }),
+      slider(`${id}-tune`, 'Tuning', -2, 2, .05, p => Math.log2(V(p).args[2] ?? 1), (p, x) => put(p, 2, 2 ** x), x => times(2 ** x)),
+      slider(`${id}-dring`, 'Ring', -3, 4, .1, p => Math.log2(V(p).args[3] ?? 1), (p, x) => put(p, 3, 2 ** x), x => times(2 ** x)));
   }
   if (v.kind === 'taps') {
     v.args.forEach((_, k) => {
       const part = (p, j) => Number(V(p).args[k].split(':')[j]), one = p => 2 ** V(p)['>>'][0];
       body.append(h('div', {className: 'part'}, h('div', {},
         slider(`${id}-d${k}`, 'Distance', 1, 32, 1, p => part(p, 0), (p, x) => { V(p).args[k] = `${x}:${part(p, 1)}`; }, x => `${x} sample${x === 1 ? '' : 's'}`),
-        slider(`${id}-w${k}`, 'Strength', -100, 100, 1, p => part(p, 1) / one(p) * 100, (p, x) => {        // never more than the others leave free, so it can't blow up
-          if (V(p)['>>'][0] < 7) { const up = 2 ** (7 - V(p)['>>'][0]); V(p).args = V(p).args.map(a => { const [d, w] = a.split(':'); return `${d}:${w * up}`; }); V(p)['>>'] = ['7']; }
-          const room = Math.max(0, one(p) - V(p).args.reduce((s, a, j) => s + (j === k ? 0 : Math.abs(a.split(':')[1])), 0));
-          V(p).args[k] = `${part(p, 0)}:${clamp(Math.round(x / 100 * one(p)), -room, room)}`;
+        slider(`${id}-w${k}`, 'Strength', -100, 100, 1, p => part(p, 1) / one(p) * 100, (p, x) => {
+          share(V(p), k, x / 100);
         }, x => `${Math.round(x)}%`)),
         button('×', () => edit('', p => { V(p).args.splice(k, 1); }), {'aria-label': `Remove echo ${k + 1}`, disabled: v.args.length < 2})));
     });
-    body.append(...(v.noise ? [noiseLoud()] : []), h('div', {className: 'row'}, button('Add an echo', () => edit('', p => { V(p).args.push(`${3 + Math.floor(Math.random() * 28)}:0`); }), {disabled: v.args.length > 5}), ...(v.noise ? [button('Change its color', () => edit('', p => { V(p).noise[1] = seed(); }))] : [])),
-      h('p', {textContent: 'Strengths share 100% between them, so the echoes can never run away.'}));
+    body.append(...(v.noise ? [noiseLoud()] : []), h('div', {className: 'row'}, button('Add an echo', () => edit('', p => { V(p).args.push(`${3 + Math.floor(Math.random() * 28)}:0`); share(V(p), V(p).args.length - 1, -.3); }), {disabled: v.args.length > 5}), ...(v.noise ? [button('Change its color', () => edit('', p => { V(p).noise[1] = seed(); }))] : [])),
+      h('p', {textContent: 'The strengths share 100%, so turning one up turns the others down.'}));
   }
   if (v.kind === 'poly') {
-    v.args.forEach((_, k) => body.append(slider(`${id}-s${k}`, `Point ${k + 1}`, -60, 60, 1, p => Number(V(p).args[k]), (p, x) => { V(p).args[k] = String(x); }, x => String(x))));
-    body.append(h('div', {className: 'row'}, button('Fewer points', () => edit('', p => { V(p).args.pop(); }), {disabled: v.args.length < 2}), button('More points', () => edit('', p => { V(p).args.push('10'); }), {disabled: v.args.length > 3})));
+    v.args.forEach((_, k) => body.append(slider(`${id}-s${k}`, ['Start', 'Slope', 'Bend', 'Twist'][k], -60, 60, 1, p => bends(V(p).args)[k], (p, x) => { const d = bends(V(p).args); d[k] = x; V(p).args = unbend(d); }, x => String(x))));
+    body.append(h('div', {className: 'row'}, button('Fewer points', () => edit('', p => { V(p).args = unbend(bends(V(p).args).slice(0, -1)); }), {disabled: v.args.length < 2}), button('More points', () => edit('', p => { V(p).args = unbend([...bends(V(p).args), 1]); }), {disabled: v.args.length > 3})));
   }
   return panel;
 }
 
 // ---- melody grid ----
 const SCALES = {'Minor pentatonic': [0, 3, 5, 7, 10], 'Major pentatonic': [0, 2, 4, 7, 9], Minor: [0, 2, 3, 5, 7, 8, 10], Major: [0, 2, 4, 5, 7, 9, 11], Hirajoshi: [0, 2, 3, 7, 8], 'Whole tone': [0, 2, 4, 6, 8, 10], 'Every note': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]};
-const steps = (v, o) => { const s = v.kind === 'taps' || v.kind === 'poly' ? ['on'] : spread(asNotes(v, o)); return Array.from({length: o.frames}, (_, i) => s[i % s.length]); };
+let rows = [], rowsFor = '';
+/** Rows stay put while painting: they only change with the voice, key, scale, instrument range or a transposition. */
 function gridRows(v, o) {
-  if (v.kind === 'drum') return ['hat', 'snap', 'tom', 'kick'];
-  if (v.kind === 'taps' || v.kind === 'poly') return ['on'];
-  const used = steps(v, o).map(noteMidi).filter(m => m !== null), from = Math.max(base, lowest(v, o)), all = new Set(used);
-  for (let m = from, n = 0; n < (scale === 'Every note' ? 25 : 15) && m <= highest(o); m++) if (SCALES[scale].includes((((m - key) % 12) + 12) % 12)) { all.add(m); n++; }
-  return [...all].sort((a, b) => b - a).map(noteName);
+  const drum = v.kind === 'drum', id = JSON.stringify([sel, v.kind, scale, key, o.rate, base]);
+  if (drum) return ['hat', 'snap', 'tom', 'kick'];
+  if (!pitched(v)) return ['x'];
+  const used = steps(v, o).map(noteMidi).filter(m => m !== null);
+  if (rowsFor !== id) {
+    rowsFor = id; rows = [];
+    for (let m = Math.max(base, lowest(v, o)); m <= Math.min(highest(v, o), base + 36); m++) if (inScale(m)) rows.push(m);
+  }
+  rows = [...new Set([...rows, ...used])].sort((a, b) => b - a);
+  return rows.map(noteName);
 }
-function frameGrid(p) {                 // aim the visible range at the notes in use
-  const v = p.voices[sel], used = v && ['tones', 'pluck', 'drone'].includes(v.kind) ? steps(v, p.o).map(noteMidi).filter(m => m !== null) : [];
-  if (used.length) base = Math.min(...used);
+function aim(p) {                       // start the rows a little under the lowest note in use
+  try { p ??= parse(shown); } catch { return; }
+  const v = p.voices[sel], used = v && pitched(v) ? steps(v, p.o).map(noteMidi).filter(m => m !== null) : [];
+  if (used.length) base = Math.min(...used) - 7;
+  rowsFor = '';
 }
 let erase = false;
 function paint(cell) {
   const {c, r} = cell.dataset;
   edit('paint', p => {
     const v = p.voices[sel], s = steps(v, p.o);
-    if (r === 'on') return;
-    if (erase ? s[c] === r : s[c] !== r) { s[c] = erase ? '~' : r; setSlot(v, gather(s)); }
+    if (erase ? s[c] === r : s[c] !== r) { s[c] = erase ? '~' : r; setSlot(v, gather(s)); picked = erase ? '' : `${sel}:${c}`; preview = erase ? [0, 0] : [c * p.o.samples / p.o.rate, p.o.samples / p.o.rate]; }
   });
 }
 function gridPanel(p) {
@@ -1074,7 +1214,7 @@ function gridPanel(p) {
   cells.style.gridTemplateColumns = `52px repeat(${p.o.frames}, minmax(26px, 1fr))`;
   cells.style.setProperty('--g', sel ? 'var(--go)' : 'var(--two)');
   for (const r of rows) {
-    cells.append(h('b', {textContent: r}));
+    cells.append(h('b', {textContent: r === 'x' ? 'play' : r}));
     for (let c = 0; c < p.o.frames; c++) {
       const b = h('button', {tabIndex: all.length ? -1 : 0, 'data-c': c, 'data-r': r, 'aria-label': `${r}, step ${c + 1}`});
       all.push(b); cells.append(b);
@@ -1089,28 +1229,29 @@ function gridPanel(p) {
     if (by) { e.preventDefault(); if (to) { e.target.tabIndex = -1; to.tabIndex = 0; to.focus(); } }
   };
   syncs.push(p => {
-    const on = steps(p.voices[sel], p.o), other = p.voices[1 - sel], ghost = other && !other.muted && other.kind !== 'drum' && p.voices[sel].kind !== 'drum' ? steps(other, p.o) : [];
+    const on = steps(p.voices[sel], p.o), other = p.voices[1 - sel], ghost = other && !other.muted && pitched(other) && pitched(p.voices[sel]) ? steps(other, p.o) : [];
     for (const b of all) { const {c, r} = b.dataset, is = on[c] === r; b.className = is ? 'on' : ghost[c] === r ? 'ghost' : c % 4 ? '' : 'beat'; b.setAttribute('aria-pressed', is); }
   });
   return h('div', {id: 'grid'}, cells);
 }
 const RATES = [4000, 8000, 11025, 16000, 22050, 32000, 44100], SPAN = [.4, 16];
 function setRate(p, rate) {             // keep the timing; lift notes that no longer fit in the predictor's memory
-  p.o.samples = clamp(Math.round(p.o.samples * rate / p.o.rate), 64, 65535); p.o.rate = rate;
-  const lift = (s, low) => gather(spread(s).map(n => { let m = noteMidi(n); if (m === null) return n; while (m < low) m += 12; while (m > highest(p.o)) m -= 12; return noteName(m); }));
+  const by = rate / p.o.rate;
+  p.o.samples = clamp(Math.round(p.o.samples * by), 64, 65535); p.o.rate = rate;
+  const lift = (s, low, high) => gather(spread(s).map(n => { let m = noteMidi(n); if (m === null) { if (n === '~') return n; let period = Math.round(n * by); while (period > 30) period = Math.round(period / 2); return String(Math.max(2, period)); } return noteName(fold(m, low, high)); }));
   for (const v of p.voices) {
-    if (v.kind === 'pluck' || v.kind === 'drone') v.args[0] = lift(v.args[0], lowest(v, p.o));
-    if (v.kind === 'tones') { v.args = v.args.map(a => gather(spread(a).map(x => { const q = x.split(':'); if (x !== '~' && hzOf(q[0], p.o) > rate * .485) q[0] = String(nice(rate * .45)); return q.join(':'); }))); if (v.play) v.play[0] = lift(v.play[0], 0); }
+    if (v.kind === 'pluck' || v.kind === 'drone') v.args[0] = lift(v.args[0], lowest(v, p.o), highest(v, p.o));
+    if (v.kind === 'tones') { v.args = v.args.map(a => gather(spread(a).map(x => { const q = x.split(':'); if (x !== '~' && hzOf(q[0], p.o) > rate * .485) q[0] = String(nice(rate * .45)); return q.join(':'); }))); if (v.play) v.play[0] = lift(v.play[0], 0, highest(v, p.o)); }
   }
 }
 function setFrames(p, on) {
   if (on) { p.o.frames = 16; p.o.samples = Math.round(p.o.rate / 5); return; }
   p.o.frames = 1; p.o.samples = 65535;
-  for (const v of p.voices) { const one = s => spread(s).find(x => x !== '~') ?? spread(s)[0]; v.args = v.args.map(one); for (const k of ['play', 'noise', 'start']) if (v[k]) v[k] = v[k].map(one); if (v.play?.[0] === '~') delete v.play; }
+  for (const v of p.voices) { const one = s => spread(s).find(x => x !== '~') ?? spread(s)[0]; v.args = v.args.map(one); for (const k of ['play', 'noise', 'start']) if (v[k]) v[k] = v[k].map(one); if (v.play && (v.play[0] === '~' || !pitched(v))) delete v.play; if (v.args[0] === '~') v.args[0] = v.kind === 'drum' ? 'kick' : noteName(Math.max(lowest(v, p.o), 57)); }
 }
 function melodyPanel(p) {
   const seq = p.o.frames > 1, box = $('melody'), pair = p.voices.length > 1;
-  const choose = (label, options, value, set) => { const s = h('select', {'aria-label': label}, ...options.map(([v, t]) => h('option', {value: v, textContent: t}))); s.value = value; s.onchange = () => { set(s.value); built = ''; controls(); }; return s; };
+  const pickOne = (label, options, value, set) => { const s = h('select', {'aria-label': label}, ...options.map(([v, t]) => h('option', {value: v, textContent: t}))); s.value = value; s.onchange = () => { set(s.value); built = ''; rowsFor = ''; controls(); items(); }; return s; };
   const mode = (text, on) => button(text, () => { if (on !== seq) edit('', p => setFrames(p, on)); }, {'aria-pressed': on === seq});
   const mix = h('input', {type: 'checkbox', id: 'mix'});
   mix.onchange = () => edit('', p => { p.o.mix = mix.checked; });
@@ -1120,28 +1261,73 @@ function melodyPanel(p) {
     h('div', {id: 'globals'},
       ...(seq ? [
         slider('speed', 'Speed', 0, 100, 1, p => clamp(Math.log(p.o.rate / p.o.samples / SPAN[0]) / Math.log(SPAN[1] / SPAN[0]) * 100, 0, 100), (p, x) => { p.o.samples = clamp(Math.round(p.o.rate / (SPAN[0] * (SPAN[1] / SPAN[0]) ** (x / 100))), 64, Math.min(65535, Math.floor(2e6 / p.o.frames))); }, (_, p) => `${(p.o.rate / p.o.samples).toFixed(1)} steps/s`),
-        slider('steps', 'Steps', 2, 64, 1, p => p.o.frames, (p, x) => { p.o.samples = Math.min(p.o.samples, Math.floor(2e6 / x)); p.o.frames = x; }, x => String(x)),
+        slider('steps', 'Steps', 2, 64, 1, p => p.o.frames, (p, x) => { for (const v of p.voices) { const s = steps(v, p.o); if (slot(v) !== undefined || v.play) setSlot(v, gather(Array.from({length: x}, (_, i) => s[i % s.length]))); }      // more steps repeat the pattern
+          p.o.samples = Math.min(p.o.samples, Math.floor(2e6 / x)); p.o.frames = x; }, x => String(x)),
       ] : [slider('length', 'Length', 1, 100, 1, p => p.o.samples / 655.35, (p, x) => { p.o.samples = clamp(Math.round(x * 655.35), 64, 65535); }, (_, p) => lengthText(p.o.samples / p.o.rate))]),
       slider('rate', 'Sample rate', 0, RATES.length - 1, 1, p => RATES.reduce((b, r, i) => Math.abs(r - p.o.rate) < Math.abs(RATES[b] - p.o.rate) ? i : b, 0), (p, x) => setRate(p, RATES[x]), (_, p) => `${p.o.rate.toLocaleString()} Hz`),
       slider('bits', 'Bit depth', 8, 24, 1, p => p.o.bits, (p, x) => { const by = 2 ** (x - p.o.bits); p.o.bits = x; for (const v of p.voices) louder(v, by); }, x => `${x} bits${x < 11 ? ', gritty' : ''}`)),
     ...(seq ? [h('div', {className: 'row', style: 'margin-top:12px'},
-      ...(pair ? p.voices.map((v, i) => button(`Voice ${i + 1}: ${KINDS[v.kind] ?? v.kind}`, () => { sel = i; frameGrid(patch); built = ''; controls(); }, {'aria-pressed': i === sel})) : []),
-      ...(['tones', 'pluck', 'drone'].includes(p.voices[sel].kind) ? [
-        choose('Key', NOTES.map((n, i) => [i, n]), key, v => { key = Number(v); }), choose('Scale', Object.keys(SCALES).map(s => [s, s]), scale, v => { scale = v; }),
-        button('Lower notes', () => { base = Math.max(lowest(patch.voices[sel], patch.o), base - 12); built = ''; controls(); }), button('Higher notes', () => { base = Math.min(highest(patch.o) - 12, base + 12); built = ''; controls(); })] : []),
-      button('Shuffle', () => edit('', p => { const s = steps(p.voices[sel], p.o); for (let i = s.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [s[i], s[j]] = [s[j], s[i]]; } setSlot(p.voices[sel], gather(s)); }), {disabled: ['taps', 'poly'].includes(p.voices[sel].kind)}),
-      button('Clear', () => edit('', p => setSlot(p.voices[sel], '~')), {disabled: ['taps', 'poly'].includes(p.voices[sel].kind)})),
-      ['taps', 'poly'].includes(p.voices[sel].kind) ? h('p', {textContent: 'This instrument plays the same sound on every step.'}) : gridPanel(p)] : []));
+      ...(pair ? p.voices.map((v, i) => button(`Voice ${i + 1}: ${KINDS[v.kind] ?? v.kind}`, () => choose(i), {'aria-pressed': i === sel})) : []),
+      ...(pitched(p.voices[sel]) ? [
+        pickOne('Key', NOTES.map((n, i) => [i, n]), key, v => { key = Number(v); }), pickOne('Scale', Object.keys(SCALES).map(s => [s, s]), scale, v => { scale = v; }),
+        button('Octave down', () => transpose(sel, -12)), button('Octave up', () => transpose(sel, 12))] : []),
+      button('Shuffle', () => edit('', p => { const s = steps(p.voices[sel], p.o); for (let i = s.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [s[i], s[j]] = [s[j], s[i]]; } setSlot(p.voices[sel], gather(s)); })),
+      button('Reverse', () => edit('', p => setSlot(p.voices[sel], gather(steps(p.voices[sel], p.o).reverse())))),
+      button('Later', () => edit('', p => { const s = steps(p.voices[sel], p.o); s.unshift(s.pop()); setSlot(p.voices[sel], gather(s)); }), {'aria-label': 'Move every step later'}),
+      button('Clear', () => { picked = ''; edit('', p => setSlot(p.voices[sel], '~')); })),
+      gridPanel(p)] : []));
+}
+let words = [], word = -1;              // Opus: every word, where it sits in the text, and when it sounds
+function readWords() {
+  const text = shown.replace(/^\s*opus[^\n]*\n?/, ''), size = t => new TextEncoder().encode(t).length;
+  words = [...text.matchAll(/\S+/g)].map(m => ({at: m.index, text: m[0]}));
+  let marks = [];
+  try { marks = compile(shown).marks; } catch { /* nothing to play yet */ }
+  let k = 0, bytes = 0, from = 0;
+  for (const w of words) { bytes += size(text.slice(from, w.at)); from = w.at; while (k + 1 < marks.length && marks[k + 1][0] <= Math.max(0, bytes - 1)) k++; w.time = marks[k]?.[1] ?? 0; }
+  return text;
+}
+function lightWord(t) {
+  const chips = $('chips');
+  if (!chips || patch) return;
+  let n = words.findIndex(w => w.time > t + .001);
+  n = (n < 0 ? words.length : n) - 1;
+  const all = chips.querySelectorAll('button'), was = chips.querySelector('.now');
+  if (was !== all[n]) { was?.classList.remove('now'); all[n]?.classList.add('now'); }
 }
 function wordsPanel() {
-  const words = h('textarea', {id: 'words', spellcheck: false, 'aria-label': 'Words to play'}), body = () => shown.replace(/^\s*opus[^\n]*\n?/, '');
-  words.oninput = () => change('opus\n' + words.value, 'type');
-  syncs.push(() => { if (words.value !== body()) words.value = body(); });
-  const by = f => () => change('opus\n' + f(body()));
-  $('voices').replaceChildren(h('section', {className: 'panel'}, h('div', {className: 'row'}, h('h2', {textContent: 'Words'}),
+  const area = h('textarea', {id: 'words', spellcheck: false, 'aria-label': 'Words to play'}), chips = h('div', {id: 'chips'}), body = () => shown.replace(/^\s*opus[^\n]*\n?/, '');
+  const say = (t, id = '') => { preview = null; change('opus\n' + t, id); }, by = f => () => { word = -1; say(f(body())); };
+  const spell = h('input', {type: 'text', id: 'spell', 'aria-label': 'Change this word', autocapitalize: 'off', autocomplete: 'off', spellcheck: false});
+  const swap = (n, text) => { const w = words[n], t = body(); return t.slice(0, w.at) + text + t.slice(w.at + w.text.length); };
+  const hear = n => { const w = words[n]; if (w) preview = [w.time, Math.max(.25, (words[n + 1]?.time ?? art?.seconds ?? 0) - w.time)]; };
+  const after = (n, t, id) => { word = n; say(t, id); readWords(); hear(n); if (!busy) audition(); };
+  const trade = d => { const a = Math.min(word, word + d), t = body(), x = words[a], y = words[a + 1]; if (!x || !y) return; after(word + d, t.slice(0, x.at) + y.text + t.slice(x.at + x.text.length, y.at) + x.text + t.slice(y.at + y.text.length)); };
+  const one = h('div', {className: 'row'}, spell, button('Hear it', () => { hear(word); if (node) play(words[word].time); else audition(); }), button('Earlier', () => trade(-1)), button('Later', () => trade(1)),
+    button('Repeat', () => after(word, swap(word, `${words[word].text} ${words[word].text}`))),
+    button('Stretch', () => after(word, swap(word, words[word].text.replace(/(.*[hlHLPTXxptd])?/, m => m + (m ? m.at(-1).repeat(3) : 'lll')))), {'aria-label': 'Stretch: repeat a letter that starts a packet'}),
+    button('Remove', () => { const n = word; word = -1; say(swap(n, '').replace(/ {2,}/g, ' ')); }));
+  spell.oninput = () => { if (words[word]) { const t = spell.value.replace(/\s+/g, ''); if (t) after(word, swap(word, t), 'spell'); } };
+  area.oninput = () => { word = -1; say(area.value, 'type'); };
+  chips.onclick = e => { const n = [...chips.querySelectorAll('button')].indexOf(e.target.closest('button')); if (n < 0) return; word = n; if (node) play(words[n].time); else { hear(n); grabbed = null; audition(); } controls(); };
+  let seen = null;
+  syncs.push(() => {
+    const t = readWords();
+    if (area.value !== t) area.value = t;
+    if (seen !== t) {                   // reuse the buttons, so focus and scroll stay
+      const kids = []; let from = 0;
+      for (const w of words) { if (t.slice(from, w.at).includes('\n')) kids.push(h('i')); kids.push(h('button', {textContent: w.text})); from = w.at; }
+      const top = chips.scrollTop; chips.replaceChildren(...kids); chips.scrollTop = top; seen = t;
+    }
+    if (word >= words.length) word = -1;
+    chips.querySelectorAll('button').forEach((b, n) => b.setAttribute('aria-pressed', n === word));
+    one.hidden = word < 0;
+    if (word >= 0 && document.activeElement !== spell) spell.value = words[word].text;
+  });
+  $('voices').replaceChildren(h('section', {className: 'panel', style: 'grid-column:1/-1'}, h('div', {className: 'row'}, h('h2', {textContent: 'Words'}),
     button('Shuffle words', by(t => { const w = t.split(/(\s+)/), at = w.map((_, i) => i).filter(i => i % 2 === 0 && w[i]); for (let i = at.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [w[at[i]], w[at[j]]] = [w[at[j]], w[at[i]]]; } return w.join(''); })),
-    button('Backwards', by(t => [...t].reverse().join(''))), button('Shout', by(t => t.toUpperCase())), button('Whisper', by(t => t.toLowerCase())), button('Twice', by(t => t + t))),
-  words, h('p', {textContent: 'These letters are the audio data. Spaces and letters such as d, h, l, p, t and x start a new packet, so spelling changes the sound.', style: 'margin-top:10px'})));
+    button('Backwards', by(t => [...t].reverse().join(''))), button('Shout', by(t => t.toUpperCase())), button('Whisper', by(t => t.toLowerCase())), button('Twice', by(t => t.trimEnd() + '\n' + t))),
+  h('p', {textContent: 'These letters are the audio data. Click a word to hear and change it, or write your own below.'}), one, chips, area));
 }
 /** Rebuild the panels when the patch changes shape; otherwise only move the sliders, so a drag is never interrupted. */
 function controls() {
@@ -1149,29 +1335,29 @@ function controls() {
   if (patch && sel >= patch.voices.length) sel = 0;
   const known = patch?.voices.every(v => Object.hasOwn(KINDS, v.kind) && v.args.length && (v.kind !== 'drone' || v['>>']) && (v.kind !== 'taps' || v['>>']));
   if (patch && !known) return;
-  const shape = p => JSON.stringify([p.o.frames, sel, p.voices.map(v => [v.kind, v.args.map(a => a.includes('{')), !!v.noise]), p.o.frames > 1 ? gridRows(p.voices[sel], p.o) : 0]);
-  let now = patch ? shape(patch) : 'words';
-  if (now !== built) {
-    const focus = document.activeElement?.id, scroll = $('grid')?.scrollLeft ?? 0;
+  const shape = p => JSON.stringify([p.o.frames, p.o.rate, sel, key, scale, p.voices.map(v => [!!v.play, slot(v) === '~']), p.voices.map(v => [v.kind, v.args.map(a => a.includes('{')), !!v.noise]), p.o.frames > 1 ? gridRows(p.voices[sel], p.o) : 0]);
+  const next = patch ? shape(patch) : 'words';
+  if (next !== built) {
+    const focus = document.activeElement?.id, scroll = [$('grid')?.scrollLeft ?? 0, $('grid')?.scrollTop ?? 0];
     syncs = [];
     $('melody').hidden = !patch;
     if (patch) { $('voices').replaceChildren(...patch.voices.map((v, i) => voicePanel(v, i, patch.voices.length))); melodyPanel(patch); } else wordsPanel();
-    built = now;
+    built = next;
     if (focus && $(focus) !== document.activeElement) $(focus)?.focus({preventScroll: true});
-    if ($('grid')) $('grid').scrollLeft = scroll;
+    if ($('grid')) [$('grid').scrollLeft, $('grid').scrollTop] = scroll;
   }
   for (const s of syncs) s(patch);
 }
 
 // ---- wiring ----
-function load(text) { sel = 0; change(text); try { frameGrid(parse(text)); } catch { /* opus has no grid */ } }
+function load(text) { sel = 0; picked = ''; word = -1; tunes.length = 0; grabbed = null; change(text); if (!/^\s*opus\b/.test(text)) aim(); }
 for (const name in PRESETS) $('surprise').before(button(name, () => { load(PRESETS[name]); play(); }));
 $('surprise').onclick = () => { load(surprise()); buffer = null; play(); };
 src.oninput = () => change(src.value, 'type');
 $('play').onclick = () => { if (node) stop(); else play(); };
 $('loop').onchange = () => { if (node) play(where()); };
 $('vol').oninput = e => { if (master) master.gain.value = e.target.value ** 2; };
-$('mutate').onclick = () => { const t = mutate(shown); if (t === shown) status('No legal mutation found. Fix any error, or try again.', true); else change(t); };
+$('mutate').onclick = () => { const t = mutate(shown); if (t === shown) status('No legal mutation found. Fix any error, or try again.', true); else { preview = [0, 2]; change(t); } };
 $('undo').onclick = () => travel(past, future);
 $('redo').onclick = () => travel(future, past);
 $('fix').onclick = () => { const t = tame(shown); if (t) change(t); else status("Turning it down doesn't help this one.", true); };
@@ -1192,7 +1378,7 @@ $('copy').onclick = () => copy($('copy'), pack(shown).then(s => `${HOME}#${s}`))
 if (framed) $('save').textContent = 'Copy as shell command';              // published pages can't save .flac or .opus
 $('save').onclick = () => {
   if (!art) return;
-  const filename = `codec-art.${art.kind}`;
+  const filename = `codec-music.${art.kind}`;
   if (framed) { copy($('save'), `echo ${btoa(String.fromCharCode(...art.bytes))} | base64 -d > ${filename}`); return; }
   const a = h('a', {href: URL.createObjectURL(new Blob([art.bytes])), download: filename});
   a.click();
@@ -1209,7 +1395,7 @@ addEventListener('hashchange', async () => { if (location.hash === ownHash) retu
 
 const hot = window.claude?.hot;
 hot?.snapshot?.(() => ({text: shown}));
-const boot = async d => { const t = d?.text ?? await unpack(location.hash) ?? PRESETS.Chord; try { frameGrid(parse(t)); } catch { /* opus has no grid */ } put(t); };
+const boot = async d => { const t = d?.text ?? await unpack(location.hash) ?? PRESETS.Chord; shown = t; if (!/^\s*opus\b/.test(t)) aim(); put(t); };
 if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 }
 </script>

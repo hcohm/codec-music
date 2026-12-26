@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Codec art: audio files with (almost) no audio data in them. Stdlib only.
+"""Codec music: audio files with (almost) no audio data in them. Stdlib only.
 
 FLAC   sample = warm-up, then x[n] = (sum(c[i] * x[n-1-i]) >> shift) + residual.
        The residual is always 0 and costs 9 bits per frame, so the predictor IS the synth.
 Opus   Nearly any bytes decode. Feed it things that are not audio.
 
-    python3 codecart.py      writes gallery/*, verifies with flac + ffmpeg
+    python3 codecmusic.py      writes gallery/*, verifies with flac + ffmpeg
 """
 import math, pathlib, random, struct, subprocess, sys
 
