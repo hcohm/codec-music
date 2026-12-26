@@ -15,10 +15,11 @@ It's a real FLAC file, and ordinary FLAC players can play it. The *decoder* make
 
 ## WTF is this?
 
-[JPEG XL art](https://jpegxl.info/art/) is a game where people write absurdly small image files by abusing how the
-format compresses things. The picture isn't stored. The decompressor is tricked into drawing it.
+[JPEG XL art](https://jpegxl.info/art/) is generative art made with an image format. Instead of compressing a picture,
+the artist writes the prediction rules that the format uses for compression, and the decoder draws the picture from
+those rules alone. The files are often smaller than this paragraph.
 
-This is the same trick for sound.
+This is the same idea for sound.
 
 ## What's going on?
 
