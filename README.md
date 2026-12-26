@@ -1,5 +1,4 @@
-# Codec art
-
+# Codec music
 **This 64-byte file is 8.2 seconds of sound. There is no recording inside it.**
 
 ```
