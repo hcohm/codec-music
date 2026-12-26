@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Codec art playground</title>
+<meta name="claude:search" content="A hands-on synthesizer for codec art, like JPEG XL art but for sound. Drag tones on a large spectrogram, move sliders, and paint melodies and drums on a note grid; the page builds a tiny real FLAC file whose decoder makes the audio. Includes presets, a surprise button, mutate, undo, an editable patch language, the file's bytes colored by role, and shareable links. Can also play text as an Opus file.">
+<meta name="description" content="Make sounds that fit in a few hundred bytes. The file stores no recording, only a rule for guessing the next sample.">
+<meta property="og:title" content="Codec art playground">
+<meta property="og:description" content="Make sounds that fit in a few hundred bytes. The file stores no recording, only a rule for guessing the next sample.">
+<meta property="og:image" content="https://hcohm.github.io/exploriong-audio/assets/playground.png">
+<link rel="icon" href="assets/icon.svg">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;600;700&family=Martian+Mono:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+--r0:light-dark(#ffe3e6,#250610);--r1:light-dark(#ffab9d,#6d0f2a);--r2:light-dark(#ec4a4f,#dc3341);--r3:light-dark(#8f1236,#ff9a76);--r4:light-dark(#2b0512,#fff1dc);
+--ink:light-dark(#2b0512,#ffe9e4);--soft:light-dark(#7a2c40,#e0a3a3);--field:light-dark(#fff6f6,#37101c);--line:light-dark(#dd9aa3,#7d3145);
+--go:light-dark(#00594f,#7fe8d2);--ongo:light-dark(#fff,#06302a);--two:light-dark(#4b3bb0,#bdb2ff);--ontwo:light-dark(#fff,#1c1350);
+--c0:light-dark(#7a2c40,#d39a9f);--c1:light-dark(#a3260f,#ff9a76);--c2:light-dark(#00594f,#7fe8d2);--c3:light-dark(#2b0512,#fff1dc);--c4:light-dark(#b3005e,#ff8fc6);--c5:light-dark(#4b3bb0,#bdb2ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--r0);color:var(--ink);font:16px/1.5 "Familjen Grotesk",system-ui,sans-serif;overflow-x:clip}
+header,main,footer{padding-inline:max(4vw,16px)}
+header{padding-block:20px 14px}
+h1{font-size:clamp(30px,4.4vw,44px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:21px;line-height:1.2;margin:0}
+p{margin:0;max-width:66ch}
+button,input,textarea,select{font:inherit;color:inherit}
+code,textarea,#bytes{font-family:"Martian Mono",ui-monospace,Menlo,monospace}
+button,select{min-height:44px;padding:0 14px;border:1.5px solid var(--line);border-radius:6px;background:var(--field);font-weight:600;cursor:pointer}
+button:hover,select:hover{border-color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);color:var(--r0);border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+label{display:flex;gap:8px;align-items:center;min-height:44px}
+input{accent-color:var(--go)}input[type=checkbox]{width:20px;height:20px;flex:none}
+.row{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+#presets{margin-top:14px}
+#surprise,#play{background:var(--go);border-color:var(--go);color:var(--ongo)}
+#view{position:relative;height:clamp(240px,42vh,460px);border-block:1.5px solid var(--line);overflow:hidden;cursor:pointer;user-select:none;-webkit-user-select:none}
+#view canvas{width:100%;height:100%;display:block}
+#head{position:absolute;inset-block:0;left:0;width:2px;background:var(--go);display:none;pointer-events:none}
+.axis{position:absolute;right:8px;font-size:14px;padding:0 6px;background:var(--r0);border-radius:3px;font-variant-numeric:tabular-nums;pointer-events:none}
+#hi{top:6px}#lo{bottom:6px}
+.dot{position:absolute;width:44px;height:44px;min-height:0;margin:-22px 0 0 -22px;padding:0;border:0;background:none;touch-action:none;cursor:grab;color:var(--ongo)}
+.dot::before{content:"";position:absolute;inset:11px;border-radius:50%;background:var(--v);border:2.5px solid var(--r0);box-shadow:0 0 0 1.5px var(--v)}
+.dot:active{cursor:grabbing}.dot:hover::before,.dot:active::before{inset:8px}
+.dot span{position:absolute;top:10px;right:42px;font-size:14px;line-height:24px;padding:0 6px;border-radius:3px;background:var(--v);color:var(--onv);white-space:nowrap}
+.dot.left span{right:auto;left:42px}
+.v0{--v:var(--go);--onv:var(--ongo)}.v1{--v:var(--two);--onv:var(--ontwo)}
+#hint{padding-top:10px;max-width:none}
+#bar{padding-block:10px 12px}
+#play{min-width:96px}
+#size{font-size:clamp(22px,2.8vw,30px);font-weight:700;line-height:1.1;margin-inline-end:auto;font-variant-numeric:tabular-nums}
+#vol{width:100px}
+#say{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;min-height:44px}
+#say.bad #status{font-weight:600;color:var(--c1)}
+#desk{display:grid;gap:16px;padding-block:8px 34px}
+#voices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:16px;align-items:start}
+.panel{background:var(--field);border-radius:10px;padding:16px clamp(14px,2vw,22px) 18px}
+.panel>.row:first-child{margin-bottom:10px}
+.panel h2{margin-inline-end:auto;display:flex;align-items:center;gap:10px}
+.voice h2::before{content:"";width:16px;height:16px;border-radius:50%;background:var(--v)}
+.voice input{accent-color:var(--v)}
+.panel button,.panel select{background:var(--r0)}.panel button[aria-pressed=true]{background:var(--ink)}
+.off .body{opacity:.4}
+.ctl{display:grid;grid-template-columns:6.2em minmax(0,1fr) 8.2em;gap:10px;min-height:38px}
+.ctl input{width:100%;height:32px;margin:0}.ctl output{font-variant-numeric:tabular-nums;color:var(--soft);line-height:1.2}
+.part{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:center;padding-block:6px;border-top:1.5px solid var(--line)}
+.part>button{padding:0;font-size:22px;line-height:1}
+.body>.row{margin-top:10px}
+#globals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:2px 34px}
+#globals .ctl{grid-template-columns:7em minmax(0,1fr) 7.6em}
+#grid{overflow-x:auto;margin-top:12px;padding-bottom:6px;touch-action:pan-x pan-y}
+#cells{display:grid;gap:2px;position:relative;min-width:max-content}
+#cells b{position:sticky;left:0;z-index:2;background:var(--field);font-size:14px;line-height:24px;font-weight:600;padding-right:8px}
+#cells button{min-height:0;height:24px;min-width:26px;padding:0;border:0;border-radius:3px;background:var(--r0)}
+#cells button.beat{background:color-mix(in srgb,var(--r0) 72%,var(--line))}
+#cells button:hover{box-shadow:inset 0 0 0 2px var(--v)}
+#cells button.ghost{box-shadow:inset 0 0 0 2.5px var(--g)}
+#cells button.on{background:var(--v)}
+#beat{position:absolute;inset-block:0;width:26px;border-inline:2px solid var(--ink);pointer-events:none;display:none;border-radius:3px}
+#cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:28px;padding-block:0 36px}
+#cols h2{margin-bottom:10px}
+textarea{display:block;width:100%;height:240px;resize:vertical;padding:14px;border:1.5px solid var(--line);border-radius:6px;background:var(--field);line-height:1.6;white-space:pre;overflow:auto;tab-size:2}
+#words{white-space:pre-wrap;height:300px;background:var(--r0);font-family:inherit}
+#bytes{height:240px;overflow:auto;font-size:14px;line-height:1.75;overflow-wrap:anywhere;white-space:pre-wrap}
+#key{margin-top:10px}#key b{white-space:nowrap}
+.k0{color:var(--c0)}.k1{color:var(--c1)}.k2{color:var(--c2);font-weight:600}.k3{color:var(--c3);font-weight:600}.k4{color:var(--c4);font-weight:600}.k5{color:var(--c5)}
+footer{background:var(--field);border-top:1.5px solid var(--line);padding-block:18px 34px}
+summary{font-size:21px;font-weight:700;cursor:pointer;min-height:44px;line-height:44px}
+dl{display:grid;grid-template-columns:minmax(0,25em) minmax(0,1fr);gap:12px 28px;margin:16px 0 0}
+code{font-size:14px}dt code{font-weight:600;display:block}dd{margin:0;max-width:66ch}
+@media(max-width:760px){dl{display:block}dd{margin:2px 0 14px}#size{width:100%}.ctl,#globals .ctl{grid-template-columns:5.2em minmax(0,1fr) 6.6em;gap:8px}}
+</style></head><body>
+<header>
+<h1>Codec art playground</h1>
+<p>Make sounds that fit in a few hundred bytes. The file stores no recording, only a rule for guessing the next sample, and the audio decoder does the rest.</p>
+<nav id="presets" class="row" aria-label="Presets"><button id="surprise">Surprise me</button></nav>
+</header>
+<div id="view"><canvas id="spec" role="img" aria-label="Spectrogram of the decoded sound"></canvas><div id="dots"></div><div id="head"></div><span id="hi" class="axis"></span><span id="lo" class="axis"></span></div>
+<main>
+<p id="hint"></p>
+<div id="bar" class="row">
+<div id="size"></div>
+<button id="play">Play</button>
+<label><input type="checkbox" id="loop" checked>Loop</label>
+<label>Volume<input type="range" id="vol" min="0" max="1" step=".01" value=".6"></label>
+<button id="undo" disabled>Undo</button>
+<button id="redo" disabled>Redo</button>
+<button id="mutate">Mutate</button>
+<button id="copy">Copy link</button>
+<button id="save">Download</button>
+</div>
+<div id="say"><p id="status" role="status"></p><button id="fix" hidden>Fix it</button></div>
+<div id="desk">
+<div id="voices"></div>
+<section id="melody" class="panel"></section>
+</div>
+<div id="cols">
+<section><h2><label for="src">The patch as text</label></h2>
+<textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="status"></textarea></section>
+<section><h2 style="line-height:44px">The whole file</h2><div id="bytes" tabindex="0" aria-label="File contents"></div><p id="key"></p></section>
+</div>
+</main>
+<footer><details>
+<summary>Text reference</summary>
+<p>The controls above edit this text, and typing here moves the controls. One line per voice, two voices at most. Loudness is in sample units: 32767 is full scale at 16 bits.</p>
+<dl>
+<dt><code>tones C5:7000:1.6 1407:4200</code></dt><dd>Decaying sines as pitch:loudness:seconds, up to 16. Pitch is a note or a frequency. Leave out the seconds to ring forever; make them negative to grow. Add <code>&gt;&gt; 11</code> to round the weights to that many bits yourself.</dd>
+<dt><code>tones … play {C4 E4 ~ G4}</code></dt><dd>Slides the whole stack so that its first tone lands on each note.</dd>
+<dt><code>pluck A3 noise 1300 7</code></dt><dd>A string, set off by a burst of noise with a loudness and a seed. A number instead of a note is half the string's period in samples.</dd>
+<dt><code>drone C3 -2054 &gt;&gt; 11 noise 5 2</code></dt><dd>A loop with exact feedback, here −2054/2¹¹. Below 1 it fades, above 1 it grows.</dd>
+<dt><code>drum {kick hat ~ snap} 9000</code></dt><dd>A drum and its loudness: kick, tom, snap or hat.</dd>
+<dt><code>taps 7:-5 19:-6 31:-5 &gt;&gt; 4 noise 9000 4</code></dt><dd>The raw predictor, as distance back:weight. If the weights add up to no more than 2 to the shift, ignoring signs, it can't blow up. Use <code>start 0 5 9…</code> in place of noise to set the first samples yourself.</dd>
+<dt><code>poly 0 1 3</code></dt><dd>FLAC's built-in curve through 1 to 4 starting samples. It soon leaves the legal range and wraps, which breaks the spec.</dd>
+<dt><code>frames 8</code><code>pluck {A3 E4 ~ C4} noise 900</code></dt><dd>Each frame restarts the voices. Braces pick the next value each frame and then cycle; ~ is a rest.</dd>
+<dt><code>rate 8000</code><code>bits 16</code><code>samples 65535</code></dt><dd>Sample rate, bit depth, and samples per frame.</dd>
+<dt><code>stereo mix</code><code>mute pluck A3 noise 900</code></dt><dd>Mix puts both voices in both ears, using FLAC's mid/side transform. Mute silences a voice.</dd>
+<dt><code>opus</code></dt><dd>On the first line, this makes everything below it the audio data of an Opus file. A packet starts at each space and at letters such as d, h, l, p, t and x, which happen to be valid packet headers.</dd>
+</dl></details>
+</footer>
+<script id="core">
+// ---- Codec core: no DOM, so test_playground.mjs can run it in Node ----
+const HEAD = 0, FRAME = 1, START = 2, PRED = 3, ZERO = 4, SUM = 5;      // what a byte is for
+
+function crc(bytes, poly, bits) {
+  let c = 0;
+  for (const b of bytes) {
+    c ^= b << (bits - 8);
+    for (let i = 0; i < 8; i++) c = c & (1 << (bits - 1)) ? (c << 1) ^ poly : c << 1;
+  }
+  return bits === 32 ? c >>> 0 : c & ((1 << bits) - 1);
+}
+
+function writer() {
+  const bytes = [], tags = [];
+  let n = 0;
+  return {
+    bytes, tags,
+    put(v, w, tag) {                    // w <= 32
+      for (let i = w - 1; i >= 0; i--, n++) {
+        if (n % 8 === 0) { bytes.push(0); tags.push(tag); }
+        bytes[bytes.length - 1] |= ((v >>> i) & 1) << (7 - n % 8);
+      }
+    },
+    align() { n = bytes.length * 8; },
+  };
+}
+
+function random(seed) {                 // mulberry32
+  return () => {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function number(s, what, lo = -Infinity, hi = Infinity, whole = true) {
+  const v = Number(s);
+  if (s === undefined || s === '' || !Number.isFinite(v)) throw Error(`${what} needs a number`);
+  if (whole && !Number.isInteger(v)) throw Error(`${what} must be a whole number`);
+  if (v < lo || v > hi) throw Error(`${what} must be ${lo} to ${hi}`);
+  return v;
+}
+
+// ---- Notes ----
+const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const midiHz = m => 440 * 2 ** ((m - 69) / 12), hzMidi = hz => 69 + 12 * Math.log2(hz / 440);
+const noteName = m => NOTES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+function noteMidi(s) {                  // 'C#4' -> 61, anything else -> null
+  const m = /^([A-Ga-g])([#b]?)(-?\d)$/.exec(s);
+  return m && {c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11}[m[1].toLowerCase()] + (m[2] === '#') - (m[2] === 'b') + 12 * (Number(m[3]) + 1);
+}
+function pitch(s, rate) {
+  const m = noteMidi(s);
+  return m === null ? number(s, 'pitch', 0, rate / 2, false) : midiHz(m);
+}
+
+// ---- Turning tones into predictor weights ----
+function solve(M, b) {                  // Gaussian elimination with pivoting
+  const n = b.length, A = M.map((r, i) => [...r, b[i]]), x = Array(n);
+  for (let i = 0; i < n; i++) {
+    let p = i;
+    for (let j = i + 1; j < n; j++) if (Math.abs(A[j][i]) > Math.abs(A[p][i])) p = j;
+    [A[i], A[p]] = [A[p], A[i]];
+    for (let j = i + 1; j < n; j++) { const f = A[j][i] / A[i][i]; for (let k = i; k <= n; k++) A[j][k] -= f * A[i][k]; }
+  }
+  for (let i = n - 1; i >= 0; i--) { let s = A[i][n]; for (let k = i + 1; k < n; k++) s -= A[i][k] * x[k]; x[i] = s / A[i][i]; }
+  return x;
+}
+function stable(c) {                    // step-down recursion: every pole inside the unit circle?
+  let a = [1, ...c.map(x => -x)];
+  for (let m = c.length; m > 0; m--) {
+    const k = a[m], q = 1 - k * k;
+    if (!(Math.abs(k) < 1)) return false;
+    a = a.slice(0, m).map((v, i) => (v - k * a[m - i]) / q);
+  }
+  return true;
+}
+/** Exactly the predictor whose only poles are these: [angle, log radius] pairs. */
+function product(poles) {
+  let poly = [1];
+  for (const [w, l] of poles) {
+    const r = Math.exp(l), quad = [1, -2 * r * Math.cos(w), r * r], next = Array(poly.length + 2).fill(0);
+    poly.forEach((a, i) => quad.forEach((b, j) => { next[i + j] += a * b; }));
+    poly = next;
+  }
+  return poly.slice(1).map(c => -c);
+}
+/** Find weights that survive rounding to 15 bits. The exact predictor hardly ever does for chords, so also
+    try longer ones: the smallest weights with sum(c[i] * z^-i) = 1 at each pole z, then nudge the integers. */
+function fit(parts, rate, samples, top = 32768) {
+  const poles = parts.map(([hz, , tau]) => [2 * Math.PI * hz / rate, Number.isFinite(tau) ? -1 / (tau * rate) : parts.length > 1 ? -.3 / samples : 0]);
+  const K = poles.length, grows = poles.some(p => p[1] > 0);
+  let best = null;
+  // Rounding always goes down, a steady push of -1/2 that builds up to 1/2 / (1 - sum of weights).
+  // Where that would eat the headroom, also ask for weights that sum to 0.
+  for (const [L, flat] of [[2 * K], ...[8, 12, 16, 24, 32].flatMap(n => [[n], [n, true]])].filter(([n], i) => !i || n > 2 * K)) {
+    const rows = poles.flatMap(([w, l]) => [Math.cos, Math.sin].map(f => Array.from({length: L}, (_, i) => Math.exp(-l * (i + 1)) * f(w * (i + 1)))));
+    let c = product(poles);
+    if (L > 2 * K) {
+      const want = flat ? [...rows, Array(L).fill(1)] : rows;
+      const y = solve(want.map(a => want.map(b => a.reduce((s, v, i) => s + v * b[i], 0))), want.map((_, i) => i < 2 * K ? 1 - i % 2 : 0));
+      c = rows[0].map((_, i) => want.reduce((s, r, k) => s + r[i] * y[k], 0));
+    }
+    if (!c.every(Number.isFinite)) continue;
+    const big = Math.max(...c.map(Math.abs));
+    let shift = 15;
+    while (shift && big * 2 ** shift > 16382) shift--;
+    if (big * 2 ** shift > 16382) continue;
+    const q = c.map(x => Math.round(x * 2 ** shift)), unit = 2 ** -shift;
+    // first-order pole movement caused by one step of each weight, in units of "just tolerable"
+    const move = Array.from({length: L}, () => []), err = [];
+    poles.forEach(([w, l], k) => {
+      const re = rows[2 * k], im = rows[2 * k + 1];
+      let dr = 0, di = 0, er = -1, ei = 0;
+      q.forEach((v, i) => { dr += (i + 1) * c[i] * re[i]; di -= (i + 1) * c[i] * im[i]; er += v * unit * re[i]; ei -= v * unit * im[i]; });
+      const d = dr * dr + di * di, level = 1 / (.25 * Math.abs(l) + .3 / samples), tune = 1200 / Math.LN2 / Math.max(w, 1e-4) / 5;
+      const put = (x, y) => [(x * dr + y * di) / d * level, (y * dr - x * di) / d * tune];
+      err.push(...put(er, ei));
+      for (let i = 0; i < L; i++) move[i].push(...put(unit * re[i], -unit * im[i]));
+    });
+    const steps = move.flatMap((m, i) => [[i, 1, m], [i, -1, m.map(x => -x)]]);
+    const size = e => e.reduce((s, x) => s + x * x, 0);
+    let now = size(err);
+    for (let round = 0; round < 12 && now > .02 && L > 2; round++) {
+      let win = null;
+      for (let a = 0; a < steps.length; a++) for (let b = a; b < steps.length; b++) {
+        let s = 0;
+        for (let k = 0; k < err.length && s < now; k++) { const x = err[k] + steps[a][2][k] + (b > a ? steps[b][2][k] : 0); s += x * x; }
+        if (s < now * .98) { now = s; win = b > a ? [steps[a], steps[b]] : [steps[a]]; }
+      }
+      if (!win) break;
+      for (const [i, v, m] of win) { q[i] += v; m.forEach((x, k) => { err[k] += x; }); }
+    }
+    const worst = Math.max(...err.map(Math.abs)), endless = K === 1 && L === 2 && poles[0][1] === 0;
+    const push = .5 / Math.abs(1 - q.reduce((s, v) => s + v, 0) * unit) > top / 10 ? 1e6 : 0;
+    const score = push + (Number.isFinite(worst) ? worst : 1e6) + (grows || endless || stable(q.map(v => v * unit)) ? 0 : 1e6);
+    if (!best || score < best.score) best = {coefs: q, shift, score};
+    if (score < 1) break;
+  }
+  if (!best) throw Error('these tones are too close together; spread them out');
+  return best;
+}
+
+/** One voice line, braces already expanded -> {fixed, start, coefs, shift, note} */
+const DRUMS = {
+  kick: (a) => `tones 62:${a}:.06`,
+  tom: (a) => `tones 150:${a}:.09`,
+  snap: (a) => `taps 23:-7 31:-7 >> 4 noise ${a} 3`,
+  hat: (a, rate) => `tones ${rate * .41}:${a / 2}:.008`,
+};
+function voice(line, rate, samples, top) {
+  const {kind, args: w, ...opt} = splitVoice(line);
+  const seeded = order => {
+    if (opt.start) {
+      if (opt.start.length !== order) throw Error(`start needs ${order} samples, not ${opt.start.length}`);
+      return opt.start.map(s => number(s, 'start'));
+    }
+    if (!opt.noise) throw Error(`${kind} needs noise or start, or it stays silent`);
+    const amp = Math.round(number(opt.noise[0], 'noise', 0, 2 ** 23, false)), rnd = random(number(opt.noise[1] ?? 1, 'seed'));
+    return Array.from({length: order}, () => Math.floor(rnd() * (2 * amp + 1)) - amp);
+  };
+  const shifted = () => number(opt['>>']?.[0], '>>', 0, 15);
+  const sparse = (order, pairs) => {
+    const c = Array(order).fill(0);
+    for (const [lag, k] of pairs) c[lag - 1] = k;
+    return c;
+  };
+  const loop = longest => {             // a note or a plain period -> whole samples + 64ths
+    const midi = noteMidi(w[0]), p = midi === null ? number(w[0], kind, 2, longest, false) : rate / 2 / midiHz(midi);
+    const n = Math.round(p * 64), whole = Math.floor(n / 64);
+    if (n > longest * 64) throw Error(`${w[0]} is too low for a ${kind} at this sample rate; the lowest is ${noteName(Math.ceil(hzMidi(rate / 2 / longest)))}`);
+    if (whole < 2) throw Error(`${w[0]} is too high for a ${kind} at this sample rate`);
+    return [whole, n % 64];
+  };
+
+  if (kind === 'drum') {
+    if (!Object.hasOwn(DRUMS, w[0])) throw Error(`drum is one of ${Object.keys(DRUMS).join(', ')}`);
+    return voice(DRUMS[w[0]](Math.round(number(w[1], 'loudness', 0, 2 ** 23, false)), rate), rate, samples, top);
+  }
+  if (kind === 'poly') {
+    if (w.length < 1 || w.length > 4) throw Error('poly needs 1 to 4 samples');
+    const start = w.map(s => number(s, 'poly'));
+    return {fixed: true, start, shift: 0, coefs: [[1], [2, -1], [3, -3, 1], [4, -6, 4, -1]][start.length - 1]};
+  }
+  if (kind === 'pluck') {
+    const [p, f] = loop(31 - 1 / 64 * (w[0] && noteMidi(w[0]) !== null)), order = p + (f ? 2 : 1);
+    return f ? {start: seeded(order), shift: 8, coefs: sparse(order, [[p - 1, f - 64], [p, f - 128], [p + 1, -f - 64], [p + 2, -f]])}
+      : {start: seeded(order), shift: 2, coefs: sparse(order, [[p - 1, -1], [p, -2], [p + 1, -1]])};
+  }
+  if (kind === 'drone') {
+    const [p, f] = loop(32), gain = number(w[1], 'feedback'), b = Math.round(gain * f / 64);
+    return {start: seeded(p + (f ? 1 : 0)), shift: shifted(), coefs: sparse(p + (f ? 1 : 0), f ? [[p, gain - b], [p + 1, b]] : [[p, gain]])};
+  }
+  if (kind === 'taps') {
+    const pairs = w.map(t => {
+      const [lag, k] = t.split(':');
+      return [number(lag, 'distance', 1, 32), number(k, 'weight')];
+    });
+    if (!pairs.length) throw Error('taps needs at least one distance:weight');
+    const order = Math.max(...pairs.map(p => p[0]));
+    return {start: seeded(order), shift: shifted(), coefs: sparse(order, pairs)};
+  }
+  if (kind === 'tones') {
+    if (w.length < 1 || w.length > 16) throw Error('tones needs 1 to 16 sines');
+    let parts = w.map(t => {
+      const [hz, amp, sec] = t.split(':');
+      const tau = sec === undefined ? Infinity : number(sec, 'seconds', -1e9, 1e9, false);
+      if (!tau) throw Error("seconds can't be 0");
+      return [pitch(hz, rate), number(amp, 'loudness', -Infinity, Infinity, false), tau];
+    });
+    if (opt.play) {                     // slide the whole stack so its first tone lands on this note
+      const by = pitch(opt.play[0], rate) / parts[0][0];
+      parts = parts.map(([hz, ...rest]) => [hz * by, ...rest]).filter(([hz]) => hz < rate * .49);
+      if (!parts.length) throw Error(`${opt.play[0]} is too high at this sample rate`);
+    }
+    let found, changed = false;
+    if (opt['>>']) {
+      const shift = shifted();
+      found = {shift, score: 0, coefs: product(parts.map(([hz, , tau]) => [2 * Math.PI * hz / rate, -1 / (tau * rate)])).map(c => Math.round(c * 2 ** shift))};
+    } else {
+      // No stable rounding? Merge tones under a semitone apart, or else shorten the ring until there is one.
+      for (let cap = 4; (found = fit(parts, rate, samples, top)).score >= 1e6 && cap > .01;) {
+        found.score = 1e6;
+        parts.sort((a, b) => a[0] - b[0]);
+        let near = 0;
+        for (let i = 1; i < parts.length; i++) if (!near || parts[i][0] / parts[i - 1][0] < parts[near][0] / parts[near - 1][0]) near = i;
+        changed = true;
+        if (near && parts[near][0] / parts[near - 1][0] < 1.059) { const [hz, a, t] = parts[near]; parts.splice(near - 1, 2, [hz, a + parts[near - 1][1], t]); }
+        else { parts = parts.map(([hz, a, t]) => [hz, a, t < 0 ? t : Math.min(t, cap)]); cap /= 2; }
+      }
+    }
+    const start = found.coefs.map((_, n) => Math.round(parts.reduce((s, [hz, amp, tau]) =>
+      s + amp * Math.exp(-n / (tau * rate)) * Math.sin(2 * Math.PI * hz * n / rate), 0)));
+    return {start, shift: found.shift, coefs: found.coefs, note: changed ? "Some tones are too low or too close together for FLAC's 15-bit weights, so they were merged or ring shorter. Spread them out or lower the sample rate."
+      : found.score > 3 ? "These tones are hard on FLAC's 15-bit weights, so pitch or ring drifts a little. Spread them out or lower the sample rate." : ''};
+  }
+  throw Error(`"${kind}" isn't a word this language knows`);
+}
+
+// ---- Patch text <-> structure, so controls can edit the same text people type ----
+const uncomment = line => line.replace(/(^|\s)#.*/, '');
+const expand = (s, f) => s.replace(/\{([^{}]*)\}/g, (_, list) => { const a = list.trim().split(/\s+/); return a[f % a.length]; });
+function splitVoice(line) {             // options come back as arrays: noise, start, play, '>>'
+  const v = {muted: false, kind: '', args: []};
+  let into = v.args;
+  for (const t of line.replace('>>', ' >> ').match(/(?:\{[^{}]*\}|[^\s{}])+/g) ?? []) {
+    if (!v.kind && t === 'mute') v.muted = true;
+    else if (!v.kind) v.kind = t;
+    else if (/^(noise|start|play|>>)$/.test(t)) into = v[t] = [];
+    else into.push(t);
+  }
+  return v;
+}
+const joinVoice = v => [...(v.muted ? ['mute'] : []), v.kind, ...v.args, ...['>>', 'noise', 'start', 'play'].flatMap(k => v[k] ? [k, ...v[k]] : [])].join(' ');
+/** '{a b}:9' -> ['a:9', 'b:9'] and back, shortened to its repeating part */
+function spread(token) {
+  const sizes = [...token.matchAll(/\{([^{}]*)\}/g)].map(m => m[1].trim().split(/\s+/).length), gcd = (a, b) => b ? gcd(b, a % b) : a;
+  return Array.from({length: sizes.reduce((a, b) => a * b / gcd(a, b), 1)}, (_, i) => expand(token, i));
+}
+function gather(items) {
+  let n = 1;
+  while (!items.every((x, i) => x === items[i % n])) n++;
+  return n === 1 ? items[0] : `{${items.slice(0, n).join(' ')}}`;
+}
+const DEFAULTS = {rate: 8000, bits: 16, samples: 65535, frames: 1, mix: false};
+function parse(text) {
+  const p = {o: {...DEFAULTS}, voices: [], lines: text.split('\n'), at: {}};
+  const limits = {rate: [3000, 96000], bits: [8, 24], samples: [16, 65535], frames: [1, 127]};
+  p.lines.forEach((raw, i) => {
+    const line = uncomment(raw).trim(), [key, arg] = line.split(/\s+/);
+    if (!line) return;
+    try {
+      if (Object.hasOwn(limits, key)) p.o[key] = number(arg, key, ...limits[key]);
+      else if (key === 'stereo') {
+        if (arg !== 'mix' && arg !== 'split') throw Error('stereo is mix or split');
+        p.o.mix = arg === 'mix';
+      } else { p.voices.push({...splitVoice(line), at: i, tail: raw.slice(uncomment(raw).length)}); return; }
+      p.at[key === 'stereo' ? 'mix' : key] = i;
+    } catch (e) { throw Error(`Line ${i + 1}: ${e.message}`); }
+  });
+  p.voiceLines = p.voices.map(v => v.at);
+  return p;
+}
+function write(p) {
+  const lines = p.lines.slice(), fresh = [];
+  for (const i of p.voiceLines) lines[i] = null;
+  for (const v of p.voices) { const s = joinVoice(v) + (v.tail ?? ''); if (v.at === undefined) lines.push(s); else lines[v.at] = s; }
+  if (p.voices.length < 2) p.o.mix = false;
+  for (const key in DEFAULTS) {
+    const s = key === 'mix' ? 'stereo mix' : `${key} ${p.o[key]}`, same = p.o[key] === DEFAULTS[key];
+    if (p.at[key] !== undefined) lines[p.at[key]] = same ? null : s;
+    else if (!same) fresh.push(s);
+  }
+  const first = lines.findIndex(l => l !== null && uncomment(l).trim());
+  lines.splice(first < 0 ? lines.length : first, 0, ...fresh);
+  return lines.filter(l => l !== null).join('\n').trim() + '\n';
+}
+/** Multiply every loudness in a voice. */
+function louder(v, by) {
+  const times = s => gather(spread(s).map(x => /^-?[\d.]/.test(x) ? String(Math.round(x * by)) : x));
+  if (v.kind === 'tones') v.args = v.args.map(a => gather(spread(a).map(x => { const [hz, amp, sec] = x.split(':'); return amp === undefined ? x : [hz, Math.round(amp * by), ...(sec === undefined ? [] : [sec])].join(':'); })));
+  if (v.kind === 'drum' && v.args[1]) v.args[1] = times(v.args[1]);
+  if (v.noise) v.noise[0] = times(v.noise[0]);
+}
+/** Just quiet enough, or just little enough feedback, to be legal. Returns null when nothing helps (poly is illegal by nature). */
+function tame(text) {
+  for (let i = 0; i < 24; i++) {
+    let over;
+    try { const c = compile(text); if (!c.wild) return text; over = c.over; } catch (e) { if (!e.over) throw e; over = e.over; }
+    const p = parse(text);
+    // Loudness asked for, as a share of full scale. If that fits, the excess is rounding noise ringing on.
+    const load = p.voices.map(v => v.kind !== 'tones' ? 0 : v.args.reduce((s, a) => s + Math.max(...spread(a).map(x => { const [, amp = 0, sec] = x.split(':'); return sec < 0 ? Infinity : Math.abs(amp); })), 0) / 2 ** (p.o.bits - 1));
+    const fits = p.voices.length === 2 && p.o.mix ? load[0] + load[1] / 2 < .9 : false;
+    p.voices.forEach((v, c) => {
+      if (!over[c]) return;
+      const one = 2 ** Number(v['>>']?.[0] ?? 0), g = Number(v.args[1]), by = Math.min(over[c], 1e4) * 1.03;
+      if (v.kind === 'drone' && Math.abs(g) > one) {
+        const s = spread(v.args[0]).find(x => x !== '~'), m = noteMidi(s), period = m === null ? Number(s) : p.o.rate / 2 / midiHz(m);
+        v.args[1] = String(Math.sign(g) * Math.max(one, Math.floor(one * Math.exp(Math.min(Math.log(Math.abs(g) / one) - Math.log(by) * period / p.o.samples, over[c] > 1e3 ? Math.log(Math.abs(g) / one) / 2 : Infinity)))));
+      } else if (v.kind === 'taps' && v.args.reduce((s, a) => s + Math.abs(a.split(':')[1]), 0) > one) {
+        const sum = v.args.reduce((s, a) => s + Math.abs(a.split(':')[1]), 0);
+        v.args = v.args.map(a => { const [d, k] = a.split(':'); return `${d}:${Math.trunc(k * one / sum)}`; });
+      } else if (v.kind === 'tones' && load[c] < .9 && (fits || !p.o.mix)) {
+        v.args = v.args.map(a => gather(spread(a).map(x => { const [hz, amp, sec = p.o.samples / p.o.rate] = x.split(':'); return amp === undefined ? x : `${hz}:${amp}:${+(Math.abs(sec) / 2).toPrecision(2)}`; })));
+      } else louder(v, 1 / by);
+    });
+    const next = write(p);
+    if (next === text) return null;
+    text = next;
+  }
+  return null;
+}
+
+function compileFlac(text) {
+  const {o: {rate, bits, samples, frames, mix}, voices: parsed} = parse(text);
+  const voices = parsed.map(v => [joinVoice(v), v.at + 1, v.muted]), ch = voices.length, w = writer(), known = new Map();
+  if (!ch) throw Error('Add a voice, for example: tones 220:16000');
+  if (ch > 2) throw Error('Two voices at most');
+  if (mix && ch < 2) throw Error('stereo mix needs two voices');
+  if (samples * frames > 2e6) throw Error('Too long: keep samples × frames under 2,000,000');
+  const total = samples * frames, power = 31 - Math.clz32(samples), short = power >= 8 && samples === 2 ** power;
+  const pcm = voices.map(() => new Int32Array(total));
+  const over = voices.map(() => 0);      // how far past full scale each voice, or the mix, goes
+  let note = '', wild = null;           // first sample outside the legal range
+  [0x66, 0x4C, 0x61, 0x43, 0x80, 0, 0, 0x22].forEach(b => w.put(b, 8, HEAD));
+  for (const [v, n] of [[samples, 16], [samples, 16], [0, 24], [0, 24], [rate, 20], [ch - 1, 3], [bits - 1, 5],
+    [0, 4], [total, 32], [0, 32], [0, 32], [0, 32], [0, 32]]) w.put(v, n, HEAD);
+
+  for (let f = 0; f < frames; f++) {
+    const from = w.bytes.length;
+    for (const [v, n] of [[0xFFF8, 16], [short ? power : 7, 4], [0, 4], [mix ? 10 : ch - 1, 4], [0, 4], [f, 8]]) w.put(v, n, FRAME);
+    if (!short) w.put(samples - 1, 16, FRAME);
+    w.put(crc(w.bytes.slice(from), 7, 8), 8, SUM);
+    voices.forEach(([line, at, muted], c) => {
+      const depth = bits + (mix && c === 1 ? 1 : 0), top = 2 ** (depth - 1);
+      const x = pcm[c].subarray(f * samples, (f + 1) * samples);
+      const now = expand(line, f);
+      if (muted || now.includes('~')) { w.put(0, 8, PRED); w.put(0, depth, START); return; }     // constant subframe
+      try {
+        if (!known.has(now)) known.set(now, voice(now, rate, samples, top));
+        const {fixed, start, coefs, shift, note: said} = known.get(now), order = coefs.length;
+        note ||= said || '';
+        if (order >= samples) throw Error(`samples must be more than ${order}`);
+        const loud = Math.max(...start.map(Math.abs)) / (top - 1);
+        if (loud > 1) throw Object.assign(Error(`too loud: starting sample ${Math.round(loud * (top - 1))} doesn't fit in ${depth} bits`), {over: voices.map((_, i) => i === c ? loud : 0)});
+        const prec = Math.max(...coefs.map(k => 33 - Math.clz32(Math.max(k, ~k))));
+        if (!fixed && prec > 15) throw Error('a coefficient is too big for 15 bits; lower the shift after >>');
+        w.put(fixed ? (8 | order) << 1 : (32 | order - 1) << 1, 8, PRED);
+        for (const s of start) w.put(s, depth, START);
+        if (!fixed) { w.put(prec - 1, 4, PRED); w.put(shift, 5, PRED); for (const k of coefs) w.put(k, prec, PRED); }
+        w.put(0, 6, ZERO); w.put(15, 4, ZERO); w.put(0, 5, ZERO);       // escape code, 0 bits per correction
+        x.set(start);
+        const lags = [], ks = [], scale = 2 ** shift;
+        coefs.forEach((k, i) => { if (k) { lags.push(i + 1); ks.push(k); } });
+        for (let n = order; n < samples; n++) {
+          let sum = 0;
+          for (let i = 0; i < lags.length; i++) sum += ks[i] * x[n - lags[i]];
+          const v = Math.floor(sum / scale);
+          if (v < -top || v >= top) { wild ??= {n: f * samples + n, line: at}; over[c] = Math.max(over[c], Math.abs(v) / (top - 1)); }
+          x[n] = v;
+        }
+      } catch (e) { throw Object.assign(Error(`Line ${at}: ${e.message}`), {over: e.over}); }
+    });
+    w.align();
+    w.put(crc(w.bytes.slice(from), 0x8005, 16), 16, SUM);
+    w.align();
+  }
+  if (mix) for (let n = 0; n < total; n++) {
+    const s = pcm[1][n], m = (pcm[0][n] << 1) | (s & 1);
+    pcm[0][n] = (m + s) >> 1; pcm[1][n] = (m - s) >> 1;
+  }
+  const full = 2 ** (bits - 1), up = 32 - bits;
+  const audio = pcm.map(x => Float32Array.from(x, (v, n) => {
+    if (v < -full || v >= full) { wild ??= {n, line: voices[0][1]}; const by = Math.abs(v) / (full - 1); for (const c in over) over[c] = Math.max(over[c], by); }
+    return ((v << up) >> up) / full;                                    // wrap like ffmpeg does
+  }));
+  return {kind: 'flac', bytes: Uint8Array.from(w.bytes), tags: w.tags, audio, pcm, rate, wild, over, note, seconds: total / rate};
+}
+
+function compileOpus(text) {
+  let data = [...new TextEncoder().encode(text.replace(/^\s*opus[^\n]*\n?/, ''))];
+  if (!data.length) throw Error('Write some text under the opus line');
+  if (data[0] & 3) data.unshift(32);
+  const cuts = data.flatMap((b, i) => b & 3 ? [] : [i]).concat(data.length);
+  const packets = cuts.slice(1).map((end, i) => data.slice(cuts[i], end));
+  if (packets.some(p => p.length > 254)) throw Error('More than 254 letters without a packet header; add a space');
+  const length = ([b]) => { const c = b >> 3; return c < 12 ? [480, 960, 1920, 2880][c % 4] : c < 16 ? [480, 960][c % 2] : [120, 240, 480, 960][c % 4]; };
+  const total = packets.reduce((s, p) => s + length(p), 0);
+  if (total > 48000 * 120) throw Error('Too long: keep it under two minutes');
+  const ascii = s => [...s].map(c => c.charCodeAt(0));
+  const le = (v, n) => Array.from({length: n}, (_, i) => Math.floor(v / 256 ** i) & 255);
+  const pages = [[[[...ascii('OpusHead'), 1, 2, 0, 0, ...le(48000, 4), ...le(-6 * 256 & 0xFFFF, 2), 0]], 0],
+    [[[...ascii('OpusTags'), ...le(0, 8)]], 0]];
+  let pos = 0;
+  for (let i = 0; i < packets.length; i += 255) {
+    const chunk = packets.slice(i, i + 255);
+    for (const p of chunk) pos += length(p);
+    pages.push([chunk, pos]);
+  }
+  const bytes = [], tags = [];
+  pages.forEach(([chunk, gran], seq) => {
+    const head = [...ascii('OggS'), 0, (seq === 0 ? 2 : 0) + (seq === pages.length - 1 ? 4 : 0), ...le(gran, 8), ...le(1, 4), ...le(seq, 4), 0, 0, 0, 0,
+      chunk.length, ...chunk.map(p => p.length)];
+    const page = head.concat(...chunk);
+    page.splice(22, 4, ...le(crc(page, 0x04C11DB7, 32), 4));
+    bytes.push(...page);
+    tags.push(...head.map((_, i) => i > 21 && i < 26 ? SUM : HEAD), ...chunk.flatMap(p => p.map((_, i) => seq < 2 ? HEAD : i ? PRED : START)));
+  });
+  return {kind: 'opus', bytes: Uint8Array.from(bytes), tags, audio: null, rate: 48000, wild: null, seconds: total / 48000};
+}
+
+const compile = text => (/^\s*opus\b/.test(text) ? compileOpus : compileFlac)(text);
+
+const PRESETS = {
+Bell: `# Two resonators, blended by FLAC's stereo transform
+stereo mix
+tones 523:7000:1.6 1407:4200:.9 2890:2800:.5
+tones 526:8400:2 2093:4200:.7
+`,
+Chord: `# Seven tones out of two short predictors
+stereo mix
+tones C3:5000:4 G3:4000:5 E4:3500:3 B4:2500:6
+tones D4:3000:7 F#4:2500:2.5 A5:1500:1.5
+`,
+Sine: `# As small as it gets: two samples, two coefficients
+tones 220:16000
+`,
+Swell: `# Feedback a hair above 1: near-silence grows into a chord
+stereo mix
+drone 32 -2054 >> 11 noise 5 2
+drone 24 -2052 >> 11 noise 5 3
+`,
+Loom: `# One frame per note, with drums in the second voice
+bits 12
+samples 1536
+frames 32
+stereo mix
+pluck {C3 G3 C4 E3 E4 C4 G3 E3 D3 A3 C4 E3 E4 A3 G4 A4} noise 1300 7
+drum {kick hat ~ kick hat kick snap hat} 1300
+`,
+Gamelan: `# Two metal bars that keep missing each other
+rate 11025
+samples 3072
+frames 30
+tones 311:9000:.5 2217:3000:.12 play {D#4 G#4 ~ A#4 D#5}
+tones 932:8000:.3 3520:2500:.08 play {A#5 ~ G#5}
+`,
+Reeds: `# Raw predictor: three echoes at odd distances
+taps 7:-5 19:-6 31:-5 >> 4 noise 16000 4
+taps 11:-5 20:-6 29:-5 >> 4 noise 16000 9
+`,
+Overflow: `# HARSH: turn it down. Out-of-spec curves that wrap
+rate 16000
+poly 0 1 3
+poly 0 1 4 10
+`,
+Jabberwocky: `opus
+'Twas brillig, and the slithy toves
+Did gyre and gimble in the wabe:
+All mimsy were the borogoves,
+And the mome raths outgrabe.
+
+"Beware the Jabberwock, my son!
+The jaws that bite, the claws that catch!
+Beware the Jubjub bird, and shun
+The frumious Bandersnatch!"
+
+He took his vorpal sword in hand;
+Long time the manxome foe he sought--
+So rested he by the Tumtum tree
+And stood awhile in thought.
+
+And, as in uffish thought he stood,
+The Jabberwock, with eyes of flame,
+Came whiffling through the tulgey wood,
+And burbled as it came!
+
+One, two! One, two! And through and through
+The vorpal blade went snicker-snack!
+He left it dead, and with its head
+He went galumphing back.
+`};
+
+/** A whole new patch: a random walk through a scale, or a slow chord. */
+function surprise(rnd = Math.random) {
+  const pick = a => a[Math.floor(rnd() * a.length)], seed = () => Math.floor(rnd() * 999), scale = pick([[0, 3, 5, 7, 10], [0, 2, 4, 7, 9], [0, 2, 3, 7, 8]]);
+  const note = d => noteName(48 + root + 12 * Math.floor(d / 5) + scale[((d % 5) + 5) % 5]), root = Math.floor(rnd() * 8), some = (n, f) => Array.from({length: n}, (_, i) => f(i));
+  let text;
+  if (rnd() < .3) {
+    const stack = from => some(3, i => `${note(from + i * 2 + Math.floor(rnd() * 2))}:${2000 + Math.floor(rnd() * 3000)}:${(1 + rnd() * 6).toFixed(1)}`).join(' ');
+    text = `stereo mix\ntones ${stack(0)}\ntones ${stack(7)}\n`;
+  } else {
+    let d = 5;
+    const walk = (n, rest) => `{${some(n, () => { d = Math.max(0, Math.min(13, d + pick([-3, -2, -1, 1, 2, 3]))); return rnd() < rest ? '~' : note(d); }).join(' ')}}`;
+    const bell = (n, rest) => `tones 400:6000:${(.1 + rnd() * .5).toFixed(2)} ${Math.round(400 * pick([2, 2.76, 3, 4.1]))}:2500:${(.05 + rnd() * .2).toFixed(2)} play ${walk(n, rest)}`;
+    const n = pick([8, 12, 16]);
+    text = `samples ${pick([1200, 1536, 2048])}\nframes ${n * 2}\nstereo mix\n${rnd() < .6 ? `pluck ${walk(n, .15)} noise 9000 ${seed()}` : bell(n, .15)}\n`
+      + (rnd() < .6 ? `drum {${some(8, i => i % 4 === 0 && rnd() < .8 ? 'kick' : pick(['hat', 'hat', 'snap', 'tom', '~', '~'])).join(' ')}} 9000` : bell(pick([3, 5, 7]), .4)) + '\n';
+  }
+  return tame(text) ?? PRESETS.Bell;
+}
+
+/** Change one number (or swap two words of Opus text), keeping only results that are legal and audible. */
+function mutate(text, rnd = Math.random) {
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  if (/^\s*opus\b/.test(text)) {
+    const words = [...text.matchAll(/[^\s]+/g)].slice(1);
+    if (words.length < 2) return text;
+    const [a, b] = [pick(words), pick(words)].sort((p, q) => p.index - q.index);
+    if (a === b) return text;
+    return text.slice(0, a.index) + b[0] + text.slice(a.index + a[0].length, b.index) + a[0] + text.slice(b.index + b[0].length);
+  }
+  const spots = [];
+  let at = 0;
+  for (const line of text.split('\n')) {
+    if (/^\s*(tones|pluck|drone|taps|poly|drum)/.test(line))
+      for (const m of uncomment(line).matchAll(/[A-G]#?\d|-?\d*\.?\d+/g)) spots.push([at + m.index, m[0]]);
+    at += line.length + 1;
+  }
+  let before = null;
+  try { before = compile(text); } catch { return text; }
+  for (let i = 0; i < 40 && spots.length; i++) {
+    const [p, s] = pick(spots), v = Number(s);
+    const step = s.includes('.') ? v * (rnd() - .5) : Math.sign(rnd() - .5) * Math.ceil(Math.abs(v) * rnd() * rnd() * .5 + .01);
+    const next = noteMidi(s) !== null ? noteName(noteMidi(s) + pick([-12, -5, -3, -2, 2, 3, 5, 7, 12])) : s.includes('.') ? String(+(v + step).toPrecision(2)) : String(v + step);
+    const out = text.slice(0, p) + next + text.slice(p + s.length);
+    if (next === s) continue;
+    try {
+      const c = compile(out);
+      let e = 0;
+      for (const x of c.audio) for (const y of x) e += y * y;
+      if ((!c.wild || before.wild) && e / c.audio[0].length > 1e-5) return out;
+    } catch { /* didn't compile: try another number */ }
+  }
+  return text;
+}
+</script>
+<script>
+{
+const $ = id => document.getElementById(id), src = $('src'), canvas = $('spec'), view = $('view'), root = document.documentElement;
+const framed = self !== top;            // published pages run in a sandboxed frame with its own address
+const HOME = framed ? 'https://hcohm.github.io/exploriong-audio/' : location.href.split('#')[0];
+let art = null, buffer = null, patch = null, wanted = false, ctx = null, master = null, node = null, t0 = 0, ownHash = '';
+let shown = '', limited = '', from = '', past = [], future = [], lastKey = '', lastAt = 0, busy = false, again = false, hashTimer = 0;
+let sel = 0, scale = 'Minor pentatonic', key = 0, base = 48;
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+function h(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  for (const k in props) if (k.includes('-') || k === 'role') e.setAttribute(k, props[k]);
+  e.append(...kids);
+  return e;
+}
+
+// ---- share links: deflate, then base 36, since only letters, digits and hyphens survive in the address ----
+const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+async function pack(text) {
+  const z = await pipe(new TextEncoder().encode(text), new CompressionStream('deflate-raw'));
+  return 'p-' + BigInt('0x01' + [...z].map(b => b.toString(16).padStart(2, '0')).join('')).toString(36);
+}
+async function unpack(hash) {
+  const m = /^#?p-([0-9a-z]{1,8000})$/.exec(hash);
+  if (!m) return null;
+  try {
+    let v = 0n;
+    for (const c of m[1]) v = v * 36n + BigInt(parseInt(c, 36));
+    const hex = v.toString(16).slice(1);
+    return new TextDecoder().decode(await pipe(Uint8Array.from(hex.match(/../g), x => parseInt(x, 16)), new DecompressionStream('deflate-raw')));
+  } catch { return null; }
+}
+
+// ---- every change goes through here; quick repeats with the same key are one undo step ----
+function change(next, id = '') {
+  if (next === shown) return;
+  const now = performance.now();
+  if (!id || id !== lastKey || now - lastAt > 900) { from = shown; past.push(shown); if (past.length > 300) past.shift(); }
+  lastKey = id; lastAt = now; future = [];
+  put(next);
+}
+function put(text) { shown = text; if (src.value !== text) src.value = text; $('undo').disabled = !past.length; $('redo').disabled = !future.length; refresh(); }
+function travel(from, to) { if (!from.length) return; to.push(shown); lastKey = ''; put(from.pop()); }
+/** Change the patch as a structure, then turn things down if that made it too loud. Sliders and dots set absolute
+    values, so while one moves, start over from the patch it started on: other voices get their loudness back. */
+function edit(id, fn, absolute = false) {
+  let p;
+  try { p = parse(absolute && id === lastKey && performance.now() - lastAt < 900 ? from : shown); } catch { return; }
+  fn(p);
+  let next = write(p);
+  if (!p.voices.some(v => v.kind === 'poly')) try { const t = tame(next) ?? next; if (t !== next) limited = t; next = t; } catch { /* shown as an error below */ }
+  change(next, id);
+}
+
+// ---- spectrogram: L + iR through one FFT, so both channels show ----
+const N = 1024, rev = new Uint16Array(N), cos = new Float64Array(N / 2), sin = new Float64Array(N / 2), hann = new Float64Array(N);
+for (let i = 0; i < N; i++) { rev[i] = (rev[i >> 1] >> 1) | (i & 1 ? N / 2 : 0); hann[i] = .5 - .5 * Math.cos(2 * Math.PI * i / N); }
+for (let i = 0; i < N / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / N); sin[i] = -Math.sin(2 * Math.PI * i / N); }
+function fft(re, im) {
+  for (let size = 2; size <= N; size *= 2) for (let a = 0, half = size / 2, step = N / size; a < N; a += size) for (let j = 0; j < half; j++) {
+    const p = a + j, q = p + half, c = cos[j * step], s = sin[j * step], x = re[q] * c - im[q] * s, y = re[q] * s + im[q] * c;
+    re[q] = re[p] - x; im[q] = im[p] - y; re[p] += x; im[p] += y;
+  }
+}
+function ramp() {
+  const probe = $('head'), stops = [0, 1, 2, 3, 4].map(i => {
+    probe.style.color = `var(--r${i})`;
+    return getComputedStyle(probe).color.match(/[\d.]+/g).slice(0, 3).map(Number);
+  });
+  return Array.from({length: 256}, (_, i) => { const p = i / 255 * 4, k = Math.min(3, Math.floor(p)); return stops[k].map((v, c) => v + (stops[k + 1][c] - v) * (p - k)); });
+}
+// Musical patches get a pitch-spaced axis; raw curves and Opus an even one. up: 0 at the bottom, 1 at the top.
+const LOW = 60, musical = () => patch && !patch.voices.some(v => v.kind === 'poly');
+const nyquist = () => (patch ? patch.o.rate : 48000) / 2;
+const toUp = hz => musical() ? Math.log(hz / LOW) / Math.log(nyquist() / LOW) : hz / nyquist();
+const toHz = up => musical() ? LOW * (nyquist() / LOW) ** up : up * nyquist();
+function draw(audio, rate) {
+  const W = canvas.width = clamp(Math.round(canvas.clientWidth), 300, 1300), H = canvas.height = 400;
+  const g = canvas.getContext('2d'), img = g.createImageData(W, H), out = new Uint32Array(img.data.buffer), L = audio[0], R = audio[1] ?? L;
+  const lut = Uint32Array.from(ramp(), c => 0xFF000000 | c[2] << 16 | c[1] << 8 | c[0]);
+  const re = new Float64Array(N), im = new Float64Array(N), db = new Float64Array(N / 2 + 1);
+  const bins = Float64Array.from({length: H}, (_, y) => clamp(toHz(1 - (y + .5) / H) / rate * N, 0, N / 2 - .001));
+  for (let x = 0; x < W; x++) {
+    const at = Math.round(x / W * L.length - N / 2);
+    for (let i = 0; i < N; i++) { const k = rev[i], w = hann[k]; re[i] = (L[at + k] ?? 0) * w; im[i] = (R[at + k] ?? 0) * w; }
+    fft(re, im);
+    for (let b = 0; b <= N / 2; b++) {
+      const m = (N - b) % N;
+      db[b] = Math.max(0, 1 + Math.log10((re[b] ** 2 + im[b] ** 2 + re[m] ** 2 + im[m] ** 2) * 4 / N / N + 1e-12) / 8.5);
+    }
+    for (let y = 0; y < H; y++) { const b = bins[y] | 0, v = db[b] + (db[b + 1] - db[b]) * (bins[y] - b); out[y * W + x] = lut[Math.min(255, Math.round(255 * v ** 1.6))]; }
+  }
+  g.putImageData(img, 0, 0);
+  $('hi').textContent = `${+(rate / 2000).toFixed(1)} kHz`;
+}
+const channels = b => Array.from({length: b.numberOfChannels}, (_, i) => b.getChannelData(i));
+const redraw = () => { if (art?.audio) draw(art.audio, art.rate); else if (buffer) draw(channels(buffer), buffer.sampleRate); };
+
+function showBytes({bytes, tags, kind}) {
+  const spans = [];
+  for (let i = 0, j; i < bytes.length; i = j) {
+    for (j = i; j < bytes.length && tags[j] === tags[i];) j++;
+    const part = [...bytes.slice(i, j)], asText = kind === 'opus' && (tags[i] === START || tags[i] === PRED);
+    spans.push(h('span', {className: 'k' + tags[i], textContent: asText ? new TextDecoder().decode(Uint8Array.from(part)) : part.map(b => b.toString(16).padStart(2, '0')).join(' ') + ' '}));
+  }
+  $('bytes').replaceChildren(...spans);
+  const names = kind === 'flac' ? [['k0', 'file header'], ['k1', 'frame header'], ['k5', 'checksums'], ['k3', 'the guessing rule'], ['k2', 'starting samples'], ['k4', 'corrections, all zero']]
+    : [['k0', 'container'], ['k5', 'checksums'], ['k2', 'packet headers'], ['k3', 'audio data, which is your text']];
+  $('key').replaceChildren('By color: ', ...names.flatMap(([c, t], i) => [i ? ', ' : '', h('b', {className: c, textContent: t})]), '.');
+}
+
+// ---- playback, with loud files turned down and short fades between versions ----
+function stop() {
+  if (node) { const {source, fade} = node; node = null; source.onended = null; fade.gain.setTargetAtTime(0, ctx.currentTime, .008); source.stop(ctx.currentTime + .06); }
+  $('play').textContent = 'Play'; $('head').style.display = 'none';
+  if ($('beat')) $('beat').style.display = 'none';
+}
+function play(from = 0) {
+  wanted = !buffer;                     // still decoding: refresh() starts it
+  if (!ctx) { ctx = new AudioContext(); master = ctx.createGain(); master.gain.value = $('vol').value ** 2; master.connect(ctx.destination); }
+  ctx.resume();
+  if (!buffer) return;
+  stop();
+  const source = ctx.createBufferSource(), fade = ctx.createGain();
+  source.buffer = buffer; source.loop = $('loop').checked; source.onended = stop;
+  source.connect(fade).connect(master);
+  fade.gain.setValueAtTime(0, ctx.currentTime); fade.gain.linearRampToValueAtTime(buffer.level, ctx.currentTime + .01);
+  from %= buffer.duration;
+  t0 = ctx.currentTime - from; source.start(0, from);
+  node = {source, fade};
+  $('play').textContent = 'Stop'; $('head').style.display = 'block';
+  requestAnimationFrame(tick);
+}
+const where = () => (ctx.currentTime - t0) % node.source.buffer.duration;
+function tick() {
+  if (!node) return;
+  const at = where() / node.source.buffer.duration, beat = $('beat');
+  $('head').style.transform = `translateX(${at * view.clientWidth}px)`;
+  if (beat && patch?.o.frames > 1) {
+    const cell = $('cells').querySelector(`[data-c="${Math.floor(at * patch.o.frames)}"]`);
+    if (cell) { beat.style.display = 'block'; beat.style.left = cell.offsetLeft + 'px'; beat.style.width = cell.offsetWidth + 'px'; }
+  }
+  requestAnimationFrame(tick);
+}
+
+// ---- text -> file -> the browser's own decoder. One pass at a time, so dragging stays audible ----
+function status(text, bad = false, fixable = false) { $('status').textContent = text; $('say').className = bad ? 'bad' : ''; $('fix').hidden = !fixable; }
+async function refresh() {
+  if (busy) { again = true; return; }
+  busy = true;
+  await new Promise(done => { const t = setTimeout(done, 50); requestAnimationFrame(() => { clearTimeout(t); done(); }); });
+  do { again = false; await pass(shown).catch(e => status(e.message, true)); } while (again);
+  busy = false;
+}
+async function pass(text) {
+  for (const b of $('presets').children) if (PRESETS[b.textContent]) b.setAttribute('aria-pressed', PRESETS[b.textContent] === text);
+  const opus = /^\s*opus\b/.test(text);
+  let next;
+  try { patch = opus ? null : parse(text); controls(); next = compile(text); }
+  catch (e) { status(e.message, true, !!e.over); dots(); return; }        // keep the last good sound
+  const show = () => {
+    art = next; redraw(); showBytes(art); dots();
+    $('size').textContent = `${art.bytes.length.toLocaleString()} bytes, ${art.seconds.toFixed(1)} seconds`;
+    $('lo').textContent = `${art.seconds.toFixed(1)} s`;
+  };
+  buffer = null;
+  if (next.audio) show();               // FLAC is simulated, so it needn't wait for the decoder
+  let decoded = null;
+  try { decoded = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(next.bytes.slice().buffer); } catch { /* reported below */ }
+  const refused = !decoded;
+  if (refused && next.audio) {
+    decoded = new AudioBuffer({length: next.audio[0].length, numberOfChannels: next.audio.length, sampleRate: next.rate});
+    next.audio.forEach((x, i) => decoded.copyToChannel(x, i));
+  }
+  if (!decoded) { status("This browser can't decode Opus in an Ogg file. Try Chrome or Firefox.", true); return; }
+  let energy = 0;
+  for (const x of channels(decoded)) for (let i = 0; i < x.length; i += 7) energy += x[i] * x[i];
+  decoded.level = Math.min(1, .2 / Math.sqrt(energy * 7 / decoded.length / decoded.numberOfChannels + 1e-12));
+  buffer = decoded;
+  if (!next.audio) show();
+  const raw = patch?.voices.some(v => v.kind === 'poly' && !v.muted);
+  if (art.wild) status(`Too loud for the format ${(art.wild.n / art.rate).toFixed(2)} s in, so it wraps around and strict decoders reject it.${raw ? ' Curves always do this.' : ''}${refused ? ' This browser does too; you hear a simulation.' : ''}`, true, !raw);
+  else if (limited === text) status('That was too much for the format, so loudness, ring or growth was reduced to fit.');
+  else if (art.note) status(art.note);
+  else status(refused ? `This browser's decoder refused the file; you hear a simulation.` : `Valid ${art.kind === 'flac' ? 'FLAC' : 'Opus'}, played by your browser's own decoder.`, refused);
+  if (node || wanted) play(node ? where() : 0);
+  clearTimeout(hashTimer);
+  hashTimer = setTimeout(async () => { const s = '#' + await pack(shown); if (location.hash !== s) { ownHash = s; location.replace(s); } }, 400);
+}
+
+// ---- dots on the spectrogram: up is pitch, right is ring (or growth, for a drone) ----
+const seconds = () => patch.o.samples / patch.o.rate, nice = hz => +hz.toFixed(hz < 200 ? 1 : 0);
+const growth = (v, o) => { const g = Math.abs(v.args[1]) / 2 ** v['>>'][0]; return Math.log(g || 1e-9) * o.samples / loopLength(v, o); };
+const loopLength = (v, o) => { const s = spread(v.args[0]).find(x => x !== '~') ?? 'C3', m = noteMidi(s); return m === null ? Number(s) : o.rate / 2 / midiHz(m); };
+function setGrowth(v, o, x) { const sign = Math.sign(v.args[1]) || -1; v.args[1] = String(sign * Math.min(16383, Math.round(8192 * Math.exp(x * loopLength(v, o) / o.samples)))); v['>>'] = ['13']; }
+const hzOf = (s, o, looped) => { const m = noteMidi(s); return m !== null ? midiHz(m) : looped ? o.rate / 2 / Number(s) : Number(s); };
+const called = hz => { const m = hzMidi(hz), n = Math.round(m); return noteName(n) + (Math.abs(m - n) > .08 ? (m > n ? ' +' : ' −') + Math.round(Math.abs(m - n) * 100) + '¢' : ''); };
+function handles() {
+  if (!patch || patch.o.frames > 1) return [];
+  const {o} = patch;
+  return patch.voices.flatMap((v, i) => {
+    if (v.muted || joinVoice(v).includes('{')) return [];
+    if (v.kind === 'tones' && !v.play) return v.args.map((a, k) => {
+      const [p, , sec] = a.split(':'), hz = hzOf(p, o);
+      return {i, k, hz, x: sec === undefined || sec < 0 ? 1 : sec / seconds(),
+        move(v, o, x, hz) { const q = v.args[k].split(':'); q[0] = String(hz); if (x !== null) { if (x > .97) q.length = 2; else q[2] = String(+(Math.max(.004, x) * seconds()).toPrecision(2)); } v.args[k] = q.join(':'); delete v['>>']; }};
+    });
+    if (v.kind === 'pluck' || v.kind === 'drone') return [{i, k: 0, hz: hzOf(v.args[0], o, true), x: v.kind === 'drone' && v['>>'] ? .5 + growth(v, o) / 24 : .06,
+      move(v, o, x, hz) { v.args[0] = noteName(clamp(Math.round(hzMidi(hz)), lowest(v, o), highest(o))); if (x !== null && v.kind === 'drone') setGrowth(v, o, clamp((x - .5) * 24, -10, 11)); }}];
+    return [];
+  });
+}
+let held = -1, grab = null;             // which dot is held, and where, until it really moves
+function dots() {
+  const all = handles(), box = $('dots');
+  while (box.children.length > all.length) box.lastChild.remove();
+  while (box.children.length < all.length) {
+    const n = box.children.length, dot = h('button', {}, h('span'));
+    const drag = e => {
+      const r = view.getBoundingClientRect(), d = handles()[n];
+      if (!d) return;
+      const x = clamp((e.clientX - r.left) / r.width, 0, 1), hz = clamp(toHz(clamp(1 - (e.clientY - r.top) / r.height, 0, 1)), 30, nyquist() * .97);
+      edit('dot' + n, p => d.move(p.voices[d.i], p.o, x, nice(hz)), true);
+    };
+    dot.onpointerdown = e => { dot.setPointerCapture(e.pointerId); held = n; grab = [e.clientX, e.clientY]; lastKey = ''; e.stopPropagation(); };
+    dot.onpointermove = e => { if (held === n && (!grab || Math.hypot(e.clientX - grab[0], e.clientY - grab[1]) > 3)) { grab = null; drag(e); } };
+    dot.onpointerup = dot.onpointercancel = () => { held = -1; };
+    dot.onclick = dot.ondblclick = e => e.stopPropagation();
+    dot.onkeydown = e => {
+      const by = {ArrowUp: [1, 0], ArrowDown: [-1, 0], ArrowRight: [0, .03], ArrowLeft: [0, -.03]}[e.key], d = handles()[n];
+      if (!by || !d) return;
+      e.preventDefault();
+      edit('dotkey' + n, p => d.move(p.voices[d.i], p.o, by[1] ? clamp(d.x + by[1], 0, 1) : null, by[0] ? nice(midiHz(Math.round(hzMidi(d.hz)) + by[0])) : nice(d.hz)));
+    };
+    box.append(dot);
+  }
+  all.forEach((d, n) => {
+    const e = box.children[n], x = clamp(d.x, .02, .98);
+    e.className = `dot v${d.i}${x < .3 ? ' left' : ''}`;
+    e.style.left = x * 100 + '%'; e.style.top = clamp(1 - toUp(d.hz), .03, .97) * 100 + '%';
+    e.firstChild.textContent = called(d.hz);
+    e.setAttribute('aria-label', `Voice ${d.i + 1}, ${called(d.hz)}, ${Math.round(d.hz)} hertz. Arrow keys change pitch and ring.`);
+  });
+  const tones = patch?.voices.some(v => v.kind === 'tones');
+  $('hint').textContent = !patch ? 'Click the picture to play from that point.'
+    : patch.o.frames > 1 ? 'Click the picture to play from that point. Paint notes in the grid below.'
+    : all.length ? `Drag a dot up or down for pitch${tones ? ', sideways for how long it rings. Double-click an empty spot to add a tone' : ''}. Click to play from there.` : 'Click the picture to play from that point.';
+}
+view.onclick = e => { if (art) play((e.clientX - view.getBoundingClientRect().left) / view.clientWidth * art.seconds); };
+view.ondblclick = e => {
+  if (!patch || patch.o.frames > 1) return;
+  const r = view.getBoundingClientRect(), i = [sel, 0, 1].find(i => patch.voices[i]?.kind === 'tones' && !patch.voices[i].play);
+  if (i === undefined) return;
+  const x = (e.clientX - r.left) / r.width;
+  edit('', p => addTone(p.voices[i], p.o, nice(clamp(toHz(1 - (e.clientY - r.top) / r.height), 30, nyquist() * .97)), x > .97 ? undefined : +(x * seconds()).toPrecision(2)));
+};
+
+// ---- controls: every one reads from and writes to the patch text ----
+const KINDS = {tones: 'Tones', pluck: 'String', drone: 'Drone', drum: 'Drums', taps: 'Echoes', poly: 'Curve'};
+const top_ = o => 2 ** (o.bits - 1), pct = (amp, o) => Math.round(Math.sqrt(Math.abs(amp) / top_(o)) * 100), amp = (v, o) => Math.round(top_(o) * (v / 100) ** 2 * .999);
+const lowest = (v, o) => v.kind === 'tones' ? 36 : Math.ceil(hzMidi(o.rate / 2 / 30.98)), highest = o => Math.floor(hzMidi(Math.min(o.rate * .4, 4200)));
+const seed = () => String(1 + Math.floor(Math.random() * 998));
+function addTone(v, o, hz, sec = 1.5) { if (v.args.length < 16) { v.args.push([hz, amp(32, o), ...(sec === undefined ? [] : [sec])].join(':')); delete v['>>']; } }
+function fresh(kind, o, melody) {       // a starting point for each instrument, keeping the melody if it has one
+  const low = lowest({kind}, o), a = p => String(amp(p, o)), notes = melody ? gather(spread(melody).map(s => s === '~' ? s : noteName(Math.max(low, noteMidi(s))))) : null;
+  return {muted: false, kind, args: [], ...{
+    tones: {args: [`C4:${a(50)}:1.2`, `G5:${a(35)}:.6`], ...(notes ? {play: [notes]} : {})},
+    pluck: {args: [notes ?? noteName(Math.max(low, 57))], noise: [a(55), seed()]},
+    drone: {args: [notes ?? noteName(Math.max(low, 48)), '-8192'], '>>': ['13'], noise: [a(40), seed()]},
+    drum: {args: [o.frames > 1 ? '{kick hat snap hat}' : 'kick', a(55)]},
+    taps: {args: ['7:-5', '19:-6', '31:-5'], '>>': ['4'], noise: [a(65), seed()]},
+    poly: {args: ['0', '1', '3']},
+  }[kind]};
+}
+const slot = v => v.kind === 'tones' ? v.play?.[0] : v.kind === 'pluck' || v.kind === 'drone' || v.kind === 'drum' ? v.args[0] : undefined;
+const setSlot = (v, s) => { if (v.kind === 'tones') { v.play = [s]; delete v['>>']; } else v.args[0] = s; };
+const firstTone = a => (spread(a).find(x => x !== '~') ?? 'C4').split(':')[0];
+const asNotes = (v, o) => gather(spread(slot(v) ?? noteName(Math.round(hzMidi(hzOf(firstTone(v.args[0]), o)))))
+  .map(s => s === '~' || noteMidi(s) !== null || v.kind === 'drum' ? s : noteName(Math.round(hzMidi(hzOf(s, o, v.kind !== 'tones'))))));
+
+let syncs = [], built = '';
+/** A labelled slider. read(p) and text(value, p) show it; set(p, value) edits the patch. */
+function slider(id, label, min, max, step, read, set, text) {
+  const input = h('input', {type: 'range', id, min, max, step}), out = h('output', {htmlFor: id});
+  input.oninput = () => edit(id, p => set(p, Number(input.value)), true);
+  syncs.push(p => { const v = read(p); input.value = v; out.textContent = text(v, p); input.setAttribute('aria-valuetext', out.textContent); });
+  return h('label', {className: 'ctl'}, label, input, out);
+}
+const button = (text, onclick, props = {}) => h('button', {textContent: text, onclick, ...props});
+const lengthText = s => s >= 10 ? `${Math.round(s)} s` : s >= 1 ? `${s.toFixed(1)} s` : `${Math.round(s * 1000)} ms`;
+
+function voicePanel(v, i, count) {
+  const V = p => p.voices[i], id = `v${i}`, body = h('div', {className: 'body'}), loud = (read, set) => slider(`${id}-loud`, 'Loudness', 0, 100, 1, p => pct(read(V(p)), p.o), (p, x) => set(V(p), String(amp(x, p.o))), x => `${x}%`);
+  const pick = h('select', {'aria-label': `Instrument for voice ${i + 1}`}, ...Object.entries(KINDS).map(([k, t]) => h('option', {value: k, textContent: t})));
+  pick.value = v.kind;
+  pick.onchange = () => edit('', p => { const old = V(p), s = ['tones', 'pluck', 'drone'].includes(old.kind) ? asNotes(old, p.o) : null; p.voices[i] = {...fresh(pick.value, p.o, s?.includes('{') || p.o.frames > 1 ? s : null), at: old.at, tail: old.tail}; });
+  const mute = button('Mute', () => edit('', p => { V(p).muted = !V(p).muted; }));
+  const panel = h('section', {className: `panel voice v${i}`}, h('div', {className: 'row'}, h('h2', {textContent: `Voice ${i + 1}`}), pick, mute,
+    ...(count > 1 ? [button('Remove', () => { sel = 0; edit('', p => { p.voices.splice(i, 1); }); })] : [])), body);
+  syncs.push(p => { mute.setAttribute('aria-pressed', V(p).muted); panel.classList.toggle('off', V(p).muted); });
+  const noiseLoud = () => loud(v => v.noise[0], (v, a) => { v.noise[0] = a; });
+  const reroll = text => h('div', {className: 'row'}, button(text, () => edit('', p => { V(p).noise[1] = seed(); })));
+  const notePitch = () => slot(v).includes('{') ? [] : [slider(`${id}-note`, 'Pitch', 24, 100, 1, p => Math.round(hzMidi(hzOf(slot(V(p)), p.o, true))),
+    (p, m) => setSlot(V(p), noteName(clamp(m, lowest(V(p), p.o), highest(p.o)))), (m, p) => `${noteName(m)}, ${Math.round(hzOf(slot(V(p)), p.o, true))} Hz`)];
+
+  if (v.kind === 'tones') {
+    v.args.forEach((a, k) => {
+      if (a.includes('{')) { body.append(h('p', {textContent: `Tone ${k + 1} changes every step; edit it in the text below.`})); return; }
+      const part = (p, j) => V(p).args[k].split(':')[j], put = (p, j, s) => { const q = V(p).args[k].split(':'); if (s === null) q.length = 2; else q[j] = s; V(p).args[k] = q.join(':'); if (j !== 1) delete V(p)['>>']; };
+      body.append(h('div', {className: 'part'}, h('div', {},
+        slider(`${id}-p${k}`, 'Pitch', 28, 120, .1, p => hzMidi(hzOf(part(p, 0), p.o)), (p, m) => put(p, 0, String(nice(Math.min(midiHz(m), p.o.rate * .485)))), (_, p) => { const hz = hzOf(part(p, 0), p.o); return `${called(hz)}, ${Math.round(hz)} Hz`; }),
+        slider(`${id}-a${k}`, 'Loudness', 0, 100, 1, p => pct(part(p, 1), p.o), (p, x) => put(p, 1, String(amp(x, p.o))), x => `${x}%`),
+        slider(`${id}-r${k}`, 'Ring', 0, 100, 1, p => { const s = part(p, 2); return s === undefined || s < 0 ? 100 : clamp(Math.log(s / .005) / Math.log(20 / .005) * 99, 0, 99); },
+          (p, x) => put(p, 2, x > 99 ? null : String(+(.005 * (20 / .005) ** (x / 99)).toPrecision(2))), (_, p) => { const s = part(p, 2); return s === undefined ? 'forever' : s < 0 ? 'grows' : lengthText(Number(s)); })),
+        button('×', () => edit('', p => { V(p).args.splice(k, 1); delete V(p)['>>']; }), {'aria-label': `Remove tone ${k + 1}`, disabled: v.args.length < 2})));
+    });
+    const step = by => edit('', p => { V(p).args = V(p).args.map(a => { const q = a.split(':'); if (!a.includes('{')) q[0] = String(nice(clamp(hzOf(q[0], p.o) * by, 30, p.o.rate * .485))); return q.join(':'); }); delete V(p)['>>']; });
+    body.append(h('div', {className: 'row'}, button('Add a tone', () => edit('', p => { const last = hzOf(firstTone(V(p).args.at(-1)), p.o); addTone(V(p), p.o, nice(last * 1.5 < p.o.rate * .45 ? last * 1.5 : last / 2.9)); })), button('Octave down', () => step(.5)), button('Octave up', () => step(2))));
+  }
+  if (v.kind === 'pluck') body.append(...notePitch(), ...(v.noise ? [noiseLoud(), reroll('Pluck differently')] : []));
+  if (v.kind === 'drone') body.append(...notePitch(), ...(v.noise ? [slider(`${id}-loud`, 'Starts at', 0, 100, 1, p => pct(V(p).noise[0], p.o), (p, x) => { V(p).noise[0] = String(Math.max(1, amp(x, p.o))); }, x => `${x}%`)] : []),
+    slider(`${id}-grow`, 'Then', -10, 11, .1, p => growth(V(p), p.o), (p, x) => setGrowth(V(p), p.o, Math.abs(x) < .25 ? 0 : x), (_, p) => { const x = growth(V(p), p.o); return Math.abs(x) < .1 ? 'holds steady' : x > 0 ? `grows ${Math.exp(x) < 10 ? Math.exp(x).toFixed(1) : Math.round(Math.exp(x)).toLocaleString()}×` : `fades to ${Math.exp(x) < .01 ? 'nothing' : Math.round(Math.exp(x) * 100) + '%'}`; }),
+    ...(v.noise ? [reroll('Change its color')] : []));
+  if (v.kind === 'drum') {
+    if (!v.args[0].includes('{')) { const s = h('select', {'aria-label': 'Drum'}, ...Object.keys(DRUMS).map(d => h('option', {value: d, textContent: d}))); s.onchange = () => edit('', p => { V(p).args[0] = s.value; }); syncs.push(p => { s.value = V(p).args[0]; }); body.append(h('div', {className: 'row'}, s)); }
+    body.append(loud(v => v.args[1], (v, a) => { v.args[1] = a; }));
+  }
+  if (v.kind === 'taps') {
+    v.args.forEach((_, k) => {
+      const part = (p, j) => Number(V(p).args[k].split(':')[j]), one = p => 2 ** V(p)['>>'][0];
+      body.append(h('div', {className: 'part'}, h('div', {},
+        slider(`${id}-d${k}`, 'Distance', 1, 32, 1, p => part(p, 0), (p, x) => { V(p).args[k] = `${x}:${part(p, 1)}`; }, x => `${x} sample${x === 1 ? '' : 's'}`),
+        slider(`${id}-w${k}`, 'Strength', -100, 100, 1, p => part(p, 1) / one(p) * 100, (p, x) => {        // never more than the others leave free, so it can't blow up
+          if (V(p)['>>'][0] < 7) { const up = 2 ** (7 - V(p)['>>'][0]); V(p).args = V(p).args.map(a => { const [d, w] = a.split(':'); return `${d}:${w * up}`; }); V(p)['>>'] = ['7']; }
+          const room = Math.max(0, one(p) - V(p).args.reduce((s, a, j) => s + (j === k ? 0 : Math.abs(a.split(':')[1])), 0));
+          V(p).args[k] = `${part(p, 0)}:${clamp(Math.round(x / 100 * one(p)), -room, room)}`;
+        }, x => `${Math.round(x)}%`)),
+        button('×', () => edit('', p => { V(p).args.splice(k, 1); }), {'aria-label': `Remove echo ${k + 1}`, disabled: v.args.length < 2})));
+    });
+    body.append(...(v.noise ? [noiseLoud()] : []), h('div', {className: 'row'}, button('Add an echo', () => edit('', p => { V(p).args.push(`${3 + Math.floor(Math.random() * 28)}:0`); }), {disabled: v.args.length > 5}), ...(v.noise ? [button('Change its color', () => edit('', p => { V(p).noise[1] = seed(); }))] : [])),
+      h('p', {textContent: 'Strengths share 100% between them, so the echoes can never run away.'}));
+  }
+  if (v.kind === 'poly') {
+    v.args.forEach((_, k) => body.append(slider(`${id}-s${k}`, `Point ${k + 1}`, -60, 60, 1, p => Number(V(p).args[k]), (p, x) => { V(p).args[k] = String(x); }, x => String(x))));
+    body.append(h('div', {className: 'row'}, button('Fewer points', () => edit('', p => { V(p).args.pop(); }), {disabled: v.args.length < 2}), button('More points', () => edit('', p => { V(p).args.push('10'); }), {disabled: v.args.length > 3})));
+  }
+  return panel;
+}
+
+// ---- melody grid ----
+const SCALES = {'Minor pentatonic': [0, 3, 5, 7, 10], 'Major pentatonic': [0, 2, 4, 7, 9], Minor: [0, 2, 3, 5, 7, 8, 10], Major: [0, 2, 4, 5, 7, 9, 11], Hirajoshi: [0, 2, 3, 7, 8], 'Whole tone': [0, 2, 4, 6, 8, 10], 'Every note': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]};
+const steps = (v, o) => { const s = v.kind === 'taps' || v.kind === 'poly' ? ['on'] : spread(asNotes(v, o)); return Array.from({length: o.frames}, (_, i) => s[i % s.length]); };
+function gridRows(v, o) {
+  if (v.kind === 'drum') return ['hat', 'snap', 'tom', 'kick'];
+  if (v.kind === 'taps' || v.kind === 'poly') return ['on'];
+  const used = steps(v, o).map(noteMidi).filter(m => m !== null), from = Math.max(base, lowest(v, o)), all = new Set(used);
+  for (let m = from, n = 0; n < (scale === 'Every note' ? 25 : 15) && m <= highest(o); m++) if (SCALES[scale].includes((((m - key) % 12) + 12) % 12)) { all.add(m); n++; }
+  return [...all].sort((a, b) => b - a).map(noteName);
+}
+function frameGrid(p) {                 // aim the visible range at the notes in use
+  const v = p.voices[sel], used = v && ['tones', 'pluck', 'drone'].includes(v.kind) ? steps(v, p.o).map(noteMidi).filter(m => m !== null) : [];
+  if (used.length) base = Math.min(...used);
+}
+let erase = false;
+function paint(cell) {
+  const {c, r} = cell.dataset;
+  edit('paint', p => {
+    const v = p.voices[sel], s = steps(v, p.o);
+    if (r === 'on') return;
+    if (erase ? s[c] === r : s[c] !== r) { s[c] = erase ? '~' : r; setSlot(v, gather(s)); }
+  });
+}
+function gridPanel(p) {
+  const cells = h('div', {id: 'cells', className: `v${sel}`, role: 'group', 'aria-label': `Notes for voice ${sel + 1}`}), rows = gridRows(p.voices[sel], p.o), all = [];
+  cells.style.gridTemplateColumns = `52px repeat(${p.o.frames}, minmax(26px, 1fr))`;
+  cells.style.setProperty('--g', sel ? 'var(--go)' : 'var(--two)');
+  for (const r of rows) {
+    cells.append(h('b', {textContent: r}));
+    for (let c = 0; c < p.o.frames; c++) {
+      const b = h('button', {tabIndex: all.length ? -1 : 0, 'data-c': c, 'data-r': r, 'aria-label': `${r}, step ${c + 1}`});
+      all.push(b); cells.append(b);
+    }
+  }
+  cells.append(h('div', {id: 'beat'}));
+  cells.onpointerdown = e => { const b = e.target.closest('button'); if (!b) return; lastKey = ''; erase = b.classList.contains('on'); if (e.pointerType === 'mouse') { paint(b); cells.painting = true; } };
+  cells.onpointermove = e => { if (!cells.painting) return; if (!e.buttons) { cells.painting = false; return; } const b = e.target.closest('button'); if (b) paint(b); };
+  cells.onclick = e => { const b = e.target.closest('button'); if (b && (e.detail === 0 || e.pointerType !== 'mouse')) { if (e.detail === 0) { erase = b.classList.contains('on'); lastKey = ''; } paint(b); } };
+  cells.onkeydown = e => {
+    const by = {ArrowRight: 1, ArrowLeft: -1, ArrowDown: p.o.frames, ArrowUp: -p.o.frames}[e.key], to = all[all.indexOf(e.target) + by];
+    if (by) { e.preventDefault(); if (to) { e.target.tabIndex = -1; to.tabIndex = 0; to.focus(); } }
+  };
+  syncs.push(p => {
+    const on = steps(p.voices[sel], p.o), other = p.voices[1 - sel], ghost = other && !other.muted && other.kind !== 'drum' && p.voices[sel].kind !== 'drum' ? steps(other, p.o) : [];
+    for (const b of all) { const {c, r} = b.dataset, is = on[c] === r; b.className = is ? 'on' : ghost[c] === r ? 'ghost' : c % 4 ? '' : 'beat'; b.setAttribute('aria-pressed', is); }
+  });
+  return h('div', {id: 'grid'}, cells);
+}
+const RATES = [4000, 8000, 11025, 16000, 22050, 32000, 44100], SPAN = [.4, 16];
+function setRate(p, rate) {             // keep the timing; lift notes that no longer fit in the predictor's memory
+  p.o.samples = clamp(Math.round(p.o.samples * rate / p.o.rate), 64, 65535); p.o.rate = rate;
+  const lift = (s, low) => gather(spread(s).map(n => { let m = noteMidi(n); if (m === null) return n; while (m < low) m += 12; while (m > highest(p.o)) m -= 12; return noteName(m); }));
+  for (const v of p.voices) {
+    if (v.kind === 'pluck' || v.kind === 'drone') v.args[0] = lift(v.args[0], lowest(v, p.o));
+    if (v.kind === 'tones') { v.args = v.args.map(a => gather(spread(a).map(x => { const q = x.split(':'); if (x !== '~' && hzOf(q[0], p.o) > rate * .485) q[0] = String(nice(rate * .45)); return q.join(':'); }))); if (v.play) v.play[0] = lift(v.play[0], 0); }
+  }
+}
+function setFrames(p, on) {
+  if (on) { p.o.frames = 16; p.o.samples = Math.round(p.o.rate / 5); return; }
+  p.o.frames = 1; p.o.samples = 65535;
+  for (const v of p.voices) { const one = s => spread(s).find(x => x !== '~') ?? spread(s)[0]; v.args = v.args.map(one); for (const k of ['play', 'noise', 'start']) if (v[k]) v[k] = v[k].map(one); if (v.play?.[0] === '~') delete v.play; }
+}
+function melodyPanel(p) {
+  const seq = p.o.frames > 1, box = $('melody'), pair = p.voices.length > 1;
+  const choose = (label, options, value, set) => { const s = h('select', {'aria-label': label}, ...options.map(([v, t]) => h('option', {value: v, textContent: t}))); s.value = value; s.onchange = () => { set(s.value); built = ''; controls(); }; return s; };
+  const mode = (text, on) => button(text, () => { if (on !== seq) edit('', p => setFrames(p, on)); }, {'aria-pressed': on === seq});
+  const mix = h('input', {type: 'checkbox', id: 'mix'});
+  mix.onchange = () => edit('', p => { p.o.mix = mix.checked; });
+  if (pair) syncs.push(p => { mix.checked = p.o.mix; });
+  box.replaceChildren(
+    h('div', {className: 'row'}, h('h2', {textContent: seq ? 'Melody' : 'Shape'}), mode('One long sound', false), mode('Melody', true), ...(pair ? [h('label', {}, mix, 'Both voices in both ears')] : [button('Add a second voice', () => { sel = 1; edit('', p => { p.voices.push({...fresh(p.o.frames > 1 ? 'drum' : 'tones', p.o), tail: ''}); p.o.mix = true; }); })])),
+    h('div', {id: 'globals'},
+      ...(seq ? [
+        slider('speed', 'Speed', 0, 100, 1, p => clamp(Math.log(p.o.rate / p.o.samples / SPAN[0]) / Math.log(SPAN[1] / SPAN[0]) * 100, 0, 100), (p, x) => { p.o.samples = clamp(Math.round(p.o.rate / (SPAN[0] * (SPAN[1] / SPAN[0]) ** (x / 100))), 64, Math.min(65535, Math.floor(2e6 / p.o.frames))); }, (_, p) => `${(p.o.rate / p.o.samples).toFixed(1)} steps/s`),
+        slider('steps', 'Steps', 2, 64, 1, p => p.o.frames, (p, x) => { p.o.samples = Math.min(p.o.samples, Math.floor(2e6 / x)); p.o.frames = x; }, x => String(x)),
+      ] : [slider('length', 'Length', 1, 100, 1, p => p.o.samples / 655.35, (p, x) => { p.o.samples = clamp(Math.round(x * 655.35), 64, 65535); }, (_, p) => lengthText(p.o.samples / p.o.rate))]),
+      slider('rate', 'Sample rate', 0, RATES.length - 1, 1, p => RATES.reduce((b, r, i) => Math.abs(r - p.o.rate) < Math.abs(RATES[b] - p.o.rate) ? i : b, 0), (p, x) => setRate(p, RATES[x]), (_, p) => `${p.o.rate.toLocaleString()} Hz`),
+      slider('bits', 'Bit depth', 8, 24, 1, p => p.o.bits, (p, x) => { const by = 2 ** (x - p.o.bits); p.o.bits = x; for (const v of p.voices) louder(v, by); }, x => `${x} bits${x < 11 ? ', gritty' : ''}`)),
+    ...(seq ? [h('div', {className: 'row', style: 'margin-top:12px'},
+      ...(pair ? p.voices.map((v, i) => button(`Voice ${i + 1}: ${KINDS[v.kind] ?? v.kind}`, () => { sel = i; frameGrid(patch); built = ''; controls(); }, {'aria-pressed': i === sel})) : []),
+      ...(['tones', 'pluck', 'drone'].includes(p.voices[sel].kind) ? [
+        choose('Key', NOTES.map((n, i) => [i, n]), key, v => { key = Number(v); }), choose('Scale', Object.keys(SCALES).map(s => [s, s]), scale, v => { scale = v; }),
+        button('Lower notes', () => { base = Math.max(lowest(patch.voices[sel], patch.o), base - 12); built = ''; controls(); }), button('Higher notes', () => { base = Math.min(highest(patch.o) - 12, base + 12); built = ''; controls(); })] : []),
+      button('Shuffle', () => edit('', p => { const s = steps(p.voices[sel], p.o); for (let i = s.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [s[i], s[j]] = [s[j], s[i]]; } setSlot(p.voices[sel], gather(s)); }), {disabled: ['taps', 'poly'].includes(p.voices[sel].kind)}),
+      button('Clear', () => edit('', p => setSlot(p.voices[sel], '~')), {disabled: ['taps', 'poly'].includes(p.voices[sel].kind)})),
+      ['taps', 'poly'].includes(p.voices[sel].kind) ? h('p', {textContent: 'This instrument plays the same sound on every step.'}) : gridPanel(p)] : []));
+}
+function wordsPanel() {
+  const words = h('textarea', {id: 'words', spellcheck: false, 'aria-label': 'Words to play'}), body = () => shown.replace(/^\s*opus[^\n]*\n?/, '');
+  words.oninput = () => change('opus\n' + words.value, 'type');
+  syncs.push(() => { if (words.value !== body()) words.value = body(); });
+  const by = f => () => change('opus\n' + f(body()));
+  $('voices').replaceChildren(h('section', {className: 'panel'}, h('div', {className: 'row'}, h('h2', {textContent: 'Words'}),
+    button('Shuffle words', by(t => { const w = t.split(/(\s+)/), at = w.map((_, i) => i).filter(i => i % 2 === 0 && w[i]); for (let i = at.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [w[at[i]], w[at[j]]] = [w[at[j]], w[at[i]]]; } return w.join(''); })),
+    button('Backwards', by(t => [...t].reverse().join(''))), button('Shout', by(t => t.toUpperCase())), button('Whisper', by(t => t.toLowerCase())), button('Twice', by(t => t + t))),
+  words, h('p', {textContent: 'These letters are the audio data. Spaces and letters such as d, h, l, p, t and x start a new packet, so spelling changes the sound.', style: 'margin-top:10px'})));
+}
+/** Rebuild the panels when the patch changes shape; otherwise only move the sliders, so a drag is never interrupted. */
+function controls() {
+  if (patch && !patch.voices.length) return;
+  if (patch && sel >= patch.voices.length) sel = 0;
+  const known = patch?.voices.every(v => Object.hasOwn(KINDS, v.kind) && v.args.length && (v.kind !== 'drone' || v['>>']) && (v.kind !== 'taps' || v['>>']));
+  if (patch && !known) return;
+  const shape = p => JSON.stringify([p.o.frames, sel, p.voices.map(v => [v.kind, v.args.map(a => a.includes('{')), !!v.noise]), p.o.frames > 1 ? gridRows(p.voices[sel], p.o) : 0]);
+  let now = patch ? shape(patch) : 'words';
+  if (now !== built) {
+    const focus = document.activeElement?.id, scroll = $('grid')?.scrollLeft ?? 0;
+    syncs = [];
+    $('melody').hidden = !patch;
+    if (patch) { $('voices').replaceChildren(...patch.voices.map((v, i) => voicePanel(v, i, patch.voices.length))); melodyPanel(patch); } else wordsPanel();
+    built = now;
+    if (focus && $(focus) !== document.activeElement) $(focus)?.focus({preventScroll: true});
+    if ($('grid')) $('grid').scrollLeft = scroll;
+  }
+  for (const s of syncs) s(patch);
+}
+
+// ---- wiring ----
+function load(text) { sel = 0; change(text); try { frameGrid(parse(text)); } catch { /* opus has no grid */ } }
+for (const name in PRESETS) $('surprise').before(button(name, () => { load(PRESETS[name]); play(); }));
+$('surprise').onclick = () => { load(surprise()); buffer = null; play(); };
+src.oninput = () => change(src.value, 'type');
+$('play').onclick = () => { if (node) stop(); else play(); };
+$('loop').onchange = () => { if (node) play(where()); };
+$('vol').oninput = e => { if (master) master.gain.value = e.target.value ** 2; };
+$('mutate').onclick = () => { const t = mutate(shown); if (t === shown) status('No legal mutation found. Fix any error, or try again.', true); else change(t); };
+$('undo').onclick = () => travel(past, future);
+$('redo').onclick = () => travel(future, past);
+$('fix').onclick = () => { const t = tame(shown); if (t) change(t); else status("Turning it down doesn't help this one.", true); };
+addEventListener('keydown', e => {
+  const cmd = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (cmd && k === 'enter') { e.preventDefault(); $('play').click(); }
+  else if (cmd && k === 'z') { e.preventDefault(); if (e.shiftKey) travel(future, past); else travel(past, future); }
+  else if (cmd && k === 'y') { e.preventDefault(); travel(future, past); }
+  else if (k === ' ' && e.target === document.body) { e.preventDefault(); $('play').click(); }
+});
+async function copy(b, text) {
+  const label = b.textContent;
+  try { await navigator.clipboard.writeText(await text); b.textContent = 'Copied'; } catch { b.textContent = "Couldn't copy"; }
+  b.disabled = true;
+  setTimeout(() => { b.textContent = label; b.disabled = false; }, 1500);
+}
+$('copy').onclick = () => copy($('copy'), pack(shown).then(s => `${HOME}#${s}`));
+if (framed) $('save').textContent = 'Copy as shell command';              // published pages can't save .flac or .opus
+$('save').onclick = () => {
+  if (!art) return;
+  const filename = `codec-art.${art.kind}`;
+  if (framed) { copy($('save'), `echo ${btoa(String.fromCharCode(...art.bytes))} | base64 -d > ${filename}`); return; }
+  const a = h('a', {href: URL.createObjectURL(new Blob([art.bytes])), download: filename});
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
+};
+
+let width = 0;
+const resized = new ResizeObserver(() => { if (canvas.clientWidth !== width) { width = canvas.clientWidth; redraw(); } });
+resized.observe(canvas);
+const themed = new MutationObserver(redraw);
+themed.observe(root, {attributes: true, attributeFilter: ['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
+addEventListener('hashchange', async () => { if (location.hash === ownHash) return; const t = await unpack(location.hash); if (t !== null) load(t); });
+
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({text: shown}));
+const boot = async d => { const t = d?.text ?? await unpack(location.hash) ?? PRESETS.Chord; try { frameGrid(parse(t)); } catch { /* opus has no grid */ } put(t); };
+if (hot?.ready) hot.ready(boot); else boot(hot?.data);
+}
+</script>
+</body></html>

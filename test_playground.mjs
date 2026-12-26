@@ -1,0 +1,84 @@
+// node test_playground.mjs   (needs flac and the files codecart.py writes to gallery/)
+import assert from 'node:assert';
+import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+
+const core = readFileSync(new URL('index.html', import.meta.url), 'utf8').match(/<script id="core">([\s\S]*?)<\/script>/)[1];
+const names = 'compile, mutate, random, surprise, tame, parse, write, spread, gather, fit, midiHz, noteMidi, noteName, PRESETS';
+const {compile, mutate, random, surprise, tame, parse, write, spread, gather, fit, midiHz, noteMidi, noteName, PRESETS} = new Function(`${core}; return {${names}}`)();
+
+// Same bytes as the independent Python writer
+const golden = {
+  'sine.flac': 'tones 220:16000 >> 13',
+  'bell.flac': 'stereo mix\ntones 523:7000:1.6 1407:4200:.9 2890:2800:.5 >> 11\ntones 526:8400:2 2093:4200:.7 >> 12',
+  'overflow.flac': PRESETS.Overflow, 'jabberwocky.opus': PRESETS.Jabberwocky,
+};
+for (const [file, text] of Object.entries(golden)) assert.deepEqual(Buffer.from(compile(text).bytes), readFileSync(new URL(`gallery/${file}`, import.meta.url)), file);
+assert.equal(compile(PRESETS.Sine).bytes.length, 64);
+
+// Our simulation equals the reference decoder, sample for sample; `wild` says exactly when flac refuses
+function check(name, text) {
+  const art = compile(text), r = spawnSync('flac', ['-dcs', '-'], {input: art.bytes, maxBuffer: 1e8});
+  assert.equal(r.status === 0, !art.wild, `${name}: flac exit ${r.status}, wild ${JSON.stringify(art.wild)}`);
+  if (art.wild) return;
+  const wav = r.stdout, bits = wav.readUInt16LE(34), size = Math.ceil(bits / 8), at = wav.indexOf('data') + 8;
+  const ours = art.pcm, ch = ours.length, pad = (8 - (Number(text.match(/bits (\d+)/)?.[1] ?? 16) % 8)) % 8;
+  for (let n = 0; n < ours[0].length; n++) for (let c = 0; c < ch; c++) {
+    const got = size === 1 ? wav[at + n * ch + c] - 128 : wav.readIntLE(at + (n * ch + c) * size, size);
+    if (got !== ours[c][n] << pad) assert.fail(`${name}: sample ${n} channel ${c} is ${got}, expected ${ours[c][n] << pad}`);
+  }
+}
+for (const [name, text] of Object.entries(PRESETS)) if (name !== 'Jabberwocky') { check(name, text); assert.equal(!!compile(text).wild, name === 'Overflow', name); }
+check('8-bit', 'bits 8\nsamples 9000\npluck 20 noise 90 1');
+check('24-bit', 'bits 24\nsamples 4096\nstereo mix\ntones 300:4000000:1 >> 13\ntones 500:3000000:-9 >> 13');
+
+const rnd = random(1);
+for (const name of ['Bell', 'Loom', 'Reeds']) for (let i = 0, t = PRESETS[name]; i < 6; i++) { const m = mutate(t, rnd); assert.notEqual(m, t); check(`${name} mutation ${i}`, t = m); }
+
+for (const [text, error] of [['', /Add a voice/], ['tones 220:999999 >> 13', /doesn't fit/], ['tones 220:1 >> 15', /too big/], ['pluck 40 noise 1', /2 to 31/],
+  ['\nwobble 3', /Line 2/], ['drone 5 -1 >> 1', /needs noise/], ['constructor 1', /Line 1/], ['pluck {} noise 9', /needs a number/], ['pluck C2 noise 9', /lowest is C3/], ['drum gong 9', /one of kick/]]) assert.throws(() => compile(text), error, text);
+
+// Structure round trips, and edits land in the text without disturbing the rest
+for (const [name, text] of Object.entries(PRESETS)) if (name !== 'Jabberwocky') assert.equal(write(parse(text)), text, name);
+const p = parse('# hi\ntones C#4:900:1 # keep me\n');
+Object.assign(p.o, {frames: 4, samples: 2000}); p.voices[0].play = [gather(['C4', '~', 'C4', '~'])];
+assert.equal(write(p), '# hi\nsamples 2000\nframes 4\ntones C#4:900:1 play {C4 ~} # keep me\n');
+assert.deepEqual(spread('{a b}:{1 2 3}'), ['a:1', 'b:2', 'a:3', 'b:1', 'a:2', 'b:3']);
+assert.equal(noteName(noteMidi('F#3')), 'F#3');
+
+// Pitches come out right: count upward zero crossings of the decoded sound
+const heard = text => { const {pcm: [x], rate} = compile(text); let n = 0, a = 0, b = 0; for (let i = 1; i < x.length; i++) if (x[i - 1] < 0 && x[i] >= 0) { n++; a ||= i; b = i; } return (n - 1) * rate / (b - a); };
+for (const note of ['C3', 'F#3', 'A4', 'D6']) for (const text of [`tones ${note}:9000:3`, `tones 300:9000:3 play ${note}`]) {
+  const cents = 1200 * Math.log2(heard(text) / midiHz(noteMidi(note)));
+  assert.ok(Math.abs(cents) < 8, `${text}: ${cents.toFixed(1)} cents off`);
+}
+// Chords survive 15-bit rounding: measure each tone's level in the simulated sound against the ideal
+for (const chord of ['C3 G3 E4 B4', 'C4 E4 G4', 'A3 C4 E4', 'C3 G3 C4']) {
+  const art = compile(`tones ${chord.split(' ').map(n => `${n}:4000:2`).join(' ')}`);
+  check(chord, `tones ${chord.split(' ').map(n => `${n}:4000:2`).join(' ')}`);
+  for (const at of [0, 16000]) for (const n of chord.split(' ')) {
+    let re = 0, im = 0; const w = 2 * Math.PI * midiHz(noteMidi(n)) / 8000, N = 4000;
+    for (let i = 0; i < N; i++) { const h = 1 - Math.cos(2 * Math.PI * i / N); re += h * art.pcm[0][at + i] * Math.cos(w * i); im += h * art.pcm[0][at + i] * Math.sin(w * i); }
+    const level = 2 * Math.hypot(re, im) / N, ideal = 4000 * Math.exp(-(at + N / 2) / 16000);
+    assert.ok(level > ideal * .5 && level < ideal * 2, `${chord}: ${n} at ${at} is ${level.toFixed(0)}, expected ${ideal.toFixed(0)}`);
+  }
+}
+for (let i = 0; i < 25; i++) { const t = surprise(rnd); check(`surprise ${i}\n${t}`, t); assert.ok(!compile(t).wild); }
+for (const t of ['tones 300:30000:-1', 'drone 20 -2300 >> 11 noise 900', 'taps 5:-9 9:-9 >> 4 noise 9000', 'stereo mix\ntones 300:30000:2\npluck A3 noise 30000']) { assert.ok(compile(t).wild, t); check('tamed', tame(t)); assert.ok(!compile(tame(t)).wild); }
+assert.equal(tame(PRESETS.Overflow), null);
+check('muted', 'mute drone 32 -9999 >> 11 noise 5\npluck A3 noise 900');
+assert.ok(!compile(tame('tones 523:32735:1.6 1407:32735:.9 2890:32735:.5')).wild);
+// No pile of tones may blow up, however awkward
+for (let i = 0; i < 40; i++) {
+  const t = `rate ${[4000, 8000, 22050][i % 3]}\ntones ${Array.from({length: 1 + i % 9}, () => `${(40 + rnd() ** 2 * 1800).toFixed(1)}:2000${rnd() < .3 ? '' : ':' + (.01 + rnd() * 8).toFixed(2)}`).join(' ')}`;
+  assert.ok(tame(t) !== null, t); const loudest = Math.max(...compile(tame(t)).over); assert.equal(loudest, 0, t);
+}
+const gritty = tame('bits 9\nstereo mix\ntones C3:39:4 G3:31:5 E4:27:3 B4:20:6\ntones D4:23:7 F#4:20:2.5 A5:12:1.5');
+assert.ok(!compile(gritty).wild && /C3:[2-9]\d:/.test(gritty), gritty);   // rings less, stays audible
+// Low bit depth: rounding bias must not swamp the tones
+for (const bits of [8, 9, 12]) {
+  const t = `bits ${bits}\ntones C3:${2 ** bits / 10 | 0}:2 E4:${2 ** bits / 10 | 0}:2`, x = compile(t).pcm[0].subarray(0, 8000);
+  check(t, t);
+  assert.ok(Math.abs(x.reduce((a, b) => a + b) / 8000) < 2 ** bits / 16, `${t}: off centre`);
+}
+console.log('ok');
