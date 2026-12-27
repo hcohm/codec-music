@@ -62,12 +62,29 @@ Opus is a lossy format that will decode almost any bytes you give it. A space, a
 happen to be valid packet headers. So you can use *Jabberwocky* as the audio data, as plain readable text, and it plays.
 It comes out as short bursts of garbled noise.
 
+### It talks
+
+A voice is a buzz ringing through a mouth, and the mouth is a filter that predicts each sample from the last few. That is
+exactly what these formats store. So the page turns your words into mouth shapes and writes those into the file:
+
+- **FLAC:** one frame for every buzz of the vocal cords. The starting samples are the buzz, the multipliers are the mouth,
+  and the corrections are still all zero.
+- **Opus** has a speech codec inside, SILK. The page writes its settings by hand: mouth, loudness, pitch, and one pulse per
+  buzz. That takes about 700 bytes per second. Leave out the pulses and it whispers, because the decoder adds its own hiss.
+
+It sounds like a robot. A speech recognizer gets roughly 7 words in 10 right on sentences it can't
+guess, and slower speech is easier to understand.
+
+![Words as blocks on a spectrogram of the voice](assets/talk.png)
+
 ## Hear some
 
 Open one and press Play. The whole patch is stored in the link.
 
 | | File size | Length | |
 |---|---|---|---|
+| [**Hello**](https://hcohm.github.io/codec-music/#p-880emci1podtkehwa0inaydm5lfsavqx9pszihd7ru9lkmp5emwhnrsj7ddd0563wfgf6hnsc8t2vy65wcd6kd82dddodgqp4s6wt) | 2,624 bytes | 4.2 s | A voice, saying it isn't a recording |
+| [**Daisy**](https://hcohm.github.io/codec-music/#p-3gs5vlonemaoy48hfufdhyacua71skv7be4j1a3tw6c5aotj68or470g7d595r1ikcnt5q0fb43ol4taurj5fi9wxtns7inify2jgm3rl00zillassnvine8i9367zejw9phtrogyxr2qbcp76yiwthztg0uv041quz0b9bk2ix0c2lpultotz1p50sgbhxy23y22898515foev6l86iyg6szqgfhb) | 11,437 bytes | 14.6 s | *Daisy Bell*, sung, as a computer first did in 1961 |
 | [**Sine**](https://hcohm.github.io/codec-music/#p-ez15okreff53fimdsir58uzboie8dap9fh0knah24pwyjoqcrh37p8lv8736mivgu22ljsi6wcwrwikvboj2wlicxnjnh0zcrqep9ce8) | 64 bytes | 8.2 s | As small as it gets |
 | [**Bell**](https://hcohm.github.io/codec-music/#p-7ful5juxfxmt87vxgnacb01chh7222vqqij3fbok23kbj08wrtxl4tqymb06o4l25ppl1sglrpyqitu6nvgdoxvyh8unmlkcyck7wb35xe46bwkoy5jxum76wuu95zpertkmr6o34gyzq4b9u9v57conwf2p9n8x3v5p5q5euw1wedsx1872) | 100 bytes | 8.2 s | Five decaying tones |
 | [**Chord**](https://hcohm.github.io/codec-music/#p-2jp9qgjka0nh639vo7jkqm6wbe2lmvpoa6u1txrhuc8sge2vrefugqln829lj00g0qwpmbel28h23x6m06st79ic43rr9ulbsytt1sk0sokxiqsdszihgrad3asui8vr9ytv9hxnfu8971byxxkmsgh90c6ur82x7r86cp0hqhi) | 248 bytes | 8.2 s | Seven tones, two feedback loops |
@@ -85,6 +102,7 @@ Open one and press Play. The whole patch is stored in the link.
 In the [playground](https://hcohm.github.io/codec-music/) you can:
 
 - edit right on the spectrogram: click an empty spot to add a tone, note or drum, drag to move it, press Delete to remove it
+- make it talk: type anything in English, drag each word up for pitch or right to stretch it, fix its sounds, or press **Sing it**
 - pick instruments and move sliders
 - paint melodies and drums on a grid
 - click any word of *Jabberwocky* to hear it, respell it, repeat it, move it or stretch it, or type your own text
@@ -111,17 +129,21 @@ It's one HTML file with no dependencies and no server. Your browser's own FLAC d
 |---|---|
 | [`index.html`](index.html) | The playground, including its FLAC and Opus writers |
 | [`test_playground.mjs`](test_playground.mjs) | Checks the playground against the real `flac` decoder, sample for sample |
-| [`codecmusic.py`](codecmusic.py) | The original experiment: a standalone Python script that writes `gallery/` |
-| [`gallery/`](gallery) | Its output, with spectrograms |
+| [`codecmusic.py`](codecmusic.py) | The original experiment: a standalone Python script that writes most of `gallery/` |
+| [`speech.py`](speech.py) | The talking experiment. `python3 speech.py "any text"` writes a FLAC and an Opus file |
+| [`gallery/`](gallery) | Output of both scripts, with spectrograms |
 
-Two pieces exist only in the gallery. [`ghost.opus`](gallery/ghost.opus) feeds random bytes to Opus's speech model.
+A few pieces exist only in the gallery. [`secret.opus`](gallery/secret.opus) is a whisper, and
+[`bicycle.flac`](gallery/bicycle.flac) sings *Daisy Bell* in FLAC. [`ghost.opus`](gallery/ghost.opus) feeds random bytes to Opus's speech model.
 [`phantom.opus`](gallery/phantom.opus) plays short bursts and then claims that packets were lost, so the decoder makes up
 the rest. Different decoders make up different things.
 
 ```sh
 python3 codecmusic.py        # rebuild the gallery; needs flac, and ffmpeg with libopus
+python3 speech.py            # rebuild the talking part of it
 node test_playground.mjs     # needs flac
 ```
 
 The format details come from [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639.html) (FLAC; the 9-bit trick is section
-9.2.7.1) and [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716.html) (Opus).
+9.2.7.1) and [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716.html) (Opus). The pronunciation rules were learned from
+[CMUdict](https://github.com/cmusphinx/cmudict) ([license](assets/CMUDICT-LICENSE.txt)).

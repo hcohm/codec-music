@@ -4,8 +4,8 @@ import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 
 const core = readFileSync(new URL('index.html', import.meta.url), 'utf8').match(/<script id="core">([\s\S]*?)<\/script>/)[1];
-const names = 'compile, mutate, random, surprise, tame, parse, write, spread, gather, fit, midiHz, noteMidi, noteName, PRESETS';
-const {compile, mutate, random, surprise, tame, parse, write, spread, gather, fit, midiHz, noteMidi, noteName, PRESETS} = new Function(`${core}; return {${names}}`)();
+const names = 'sounds, parseTalk, writeTalk, compile, mutate, random, surprise, tame, parse, write, spread, gather, fit, midiHz, noteMidi, noteName, PRESETS';
+const {sounds, parseTalk, writeTalk, compile, mutate, random, surprise, tame, parse, write, spread, gather, fit, midiHz, noteMidi, noteName, PRESETS} = new Function(`${core}; return {${names}}`)();
 
 // Same bytes as the independent Python writer
 const golden = {
@@ -22,13 +22,13 @@ function check(name, text) {
   assert.equal(r.status === 0, !art.wild, `${name}: flac exit ${r.status}, wild ${JSON.stringify(art.wild)}`);
   if (art.wild) return;
   const wav = r.stdout, bits = wav.readUInt16LE(34), size = Math.ceil(bits / 8), at = wav.indexOf('data') + 8;
-  const ours = art.pcm, ch = ours.length, pad = (8 - (Number(text.match(/bits (\d+)/)?.[1] ?? 16) % 8)) % 8;
+  const ours = art.pcm, ch = ours.length, pad = (8 - ((art.talk ? 10 : Number(text.match(/bits (\d+)/)?.[1] ?? 16)) % 8)) % 8;
   for (let n = 0; n < ours[0].length; n++) for (let c = 0; c < ch; c++) {
     const got = size === 1 ? wav[at + n * ch + c] - 128 : wav.readIntLE(at + (n * ch + c) * size, size);
     if (got !== ours[c][n] << pad) assert.fail(`${name}: sample ${n} channel ${c} is ${got}, expected ${ours[c][n] << pad}`);
   }
 }
-for (const [name, text] of Object.entries(PRESETS)) if (name !== 'Jabberwocky') { check(name, text); assert.equal(!!compile(text).wild, name === 'Overflow', name); }
+for (const [name, text] of Object.entries(PRESETS)) if (!/^(talk|opus)/.test(text)) { check(name, text); assert.equal(!!compile(text).wild, name === 'Overflow', name); }
 check('8-bit', 'bits 8\nsamples 9000\npluck 20 noise 90 1');
 check('24-bit', 'bits 24\nsamples 4096\nstereo mix\ntones 300:4000000:1 >> 13\ntones 500:3000000:-9 >> 13');
 
@@ -39,7 +39,7 @@ for (const [text, error] of [['', /Add a voice/], ['tones 220:999999 >> 13', /do
   ['\nwobble 3', /Line 2/], ['drone 5 -1 >> 1', /needs noise/], ['constructor 1', /Line 1/], ['pluck {} noise 9', /needs a number/], ['pluck C2 noise 9', /lowest is C3/], ['drum gong 9', /one of kick/]]) assert.throws(() => compile(text), error, text);
 
 // Structure round trips, and edits land in the text without disturbing the rest
-for (const [name, text] of Object.entries(PRESETS)) if (name !== 'Jabberwocky') assert.equal(write(parse(text)), text, name);
+for (const [name, text] of Object.entries(PRESETS)) if (!/^(talk|opus)/.test(text)) assert.equal(write(parse(text)), text, name);
 const p = parse('# hi\ntones C#4:900:1 # keep me\n');
 Object.assign(p.o, {frames: 4, samples: 2000}); p.voices[0].play = [gather(['C4', '~', 'C4', '~'])];
 assert.equal(write(p), '# hi\nsamples 2000\nframes 4\ntones C#4:900:1 play {C4 ~} # keep me\n');
@@ -96,4 +96,16 @@ for (const bits of [8, 9, 12]) {
   check(t, t);
   assert.ok(Math.abs(x.reduce((a, b) => a + b) / 8000) < 2 ** bits / 16, `${t}: off centre`);
 }
+// Talking: the same bytes as speech.py, spelling, edits, and FLAC speech that the reference decoder agrees with
+const spokenCodec = 'I{AY1} am{AE1 M} a{AH0} codec{K OW1 D EH2 K}. There{DH EH1 R} is{IH1 Z} no{N OW1} recording{R IH0 K AO1 R D IH0 NG} of{AH0 V} me{M IY1}.';
+for (const [head, file] of [['talk', 'codec.opus'], ['talk buzz 0', 'secret.opus']]) assert.deepEqual(Buffer.from(compile(`${head}\n${spokenCodec}`).bytes), readFileSync(new URL(`gallery/${file}`, import.meta.url)), file);
+for (const [word, said] of [['through', 'TH R UW1'], ['nation', 'N EY1 SH AH0 N'], ["don't", 'D OW1 N T'], ['7', 'S EH1 V AH0 N'], ['Café', sounds('cafe').join(' ')]]) assert.equal(sounds(word).join(' '), said, word);
+for (const text of [PRESETS.Hello, PRESETS.Daisy, 'talk flac pitch 90 buzz 1\nOne{+3 x1.5 W AH1 N}, two? Three!\n']) {
+  assert.equal(writeTalk(parseTalk(text)), text);
+  check('talk', text.replace(/^talk( flac)?/, 'talk flac'));
+  const a = compile(text);
+  assert.ok(a.words.every((w, i) => w.to > w.from && (!i || w.from >= a.words[i - 1].to - 1e-9)) && a.seconds >= a.words.at(-1).to);
+}
+for (const extreme of ['pitch 400 speed 3 size .6 lively 3', 'pitch 50 speed .4 size 1.6 lively 0', 'buzz 0', 'buzz 1']) for (const kind of ['', 'flac ']) { const text = `talk ${kind}${extreme}\nShe sells zebras, yes?`; if (kind) check(extreme, text); else assert.ok(compile(text).bytes.length > 300); }
+for (const [text, error] of [['talk\n', /Write some/], ['talk loud 3\nhi', /don't know "loud"/], ['talk\nhi{zz}', /isn't a note/], ['talk\n{+3} hi', /right after a word/], ['talk\n' + 'hello '.repeat(300), /under a minute/]]) assert.throws(() => compile(text), error, text.slice(0, 20));
 console.log('ok');

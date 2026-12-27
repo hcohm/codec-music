@@ -222,10 +222,10 @@ def run(*cmd):
     return subprocess.run(cmd, capture_output=True)
 
 
-def main():
+def main(gallery=PIECES):
     OUT.mkdir(exist_ok=True)
     failed = False
-    for ext, pieces in PIECES.items():
+    for ext, pieces in gallery.items():
         for piece in pieces:
             f = OUT / f"{piece.__name__}.{ext}"
             f.write_bytes(piece())

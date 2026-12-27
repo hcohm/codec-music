@@ -50,6 +50,9 @@ input{accent-color:var(--go)}input[type=checkbox]{width:20px;height:20px;flex:no
 .item.other{opacity:.7}.item.sel{z-index:2;opacity:1}.item:hover{z-index:3}
 .item.sel::before{outline:3px solid var(--ink);outline-offset:1px}
 .v0{--v:var(--go);--onv:var(--ongo)}.v1{--v:var(--two);--onv:var(--ontwo)}
+.word{height:32px;min-width:14px}.word::before{content:"";position:absolute;inset:2px 1px;border-radius:6px;background:color-mix(in srgb,var(--v) 82%,transparent);border:2px solid var(--v)}
+.word span{inset:5px 3px auto;padding:0;overflow:hidden;background:none;text-align:center;font-weight:600}
+#one{margin-top:14px;padding-top:12px;border-top:1.5px solid var(--line)}#one .ctl{max-width:620px}#one strong{font-size:19px;margin-right:6px}#sounds select{padding:0 6px}
 #seek{display:block;width:100%;height:28px;margin:0;border-radius:0;cursor:pointer}
 #tools{padding-top:8px;min-height:52px}#tools p{max-width:none}
 #bar{padding-block:10px 12px}
@@ -87,6 +90,7 @@ input{accent-color:var(--go)}input[type=checkbox]{width:20px;height:20px;flex:no
 #chips{display:flex;flex-wrap:wrap;gap:4px;max-height:330px;overflow:auto;margin-top:10px;padding:4px}
 #chips button{min-height:36px;padding:0 9px;touch-action:pan-y}
 #chips button.now{background:var(--go);color:var(--ongo);border-color:var(--go)}#chips i{flex-basis:100%;height:0}
+#words.short{height:112px;margin-top:4px}
 #cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:28px;padding-block:0 36px}
 #cols h2{margin-bottom:10px}
 textarea{display:block;width:100%;height:240px;resize:vertical;padding:14px;border:1.5px solid var(--line);border-radius:6px;background:var(--field);line-height:1.6;white-space:pre;overflow:auto;tab-size:2}
@@ -145,6 +149,9 @@ code{font-size:14px}dt code{font-weight:600;display:block}dd{margin:0;max-width:
 <dt><code>frames 8</code><code>pluck {A3 E4 ~ C4} noise 900</code></dt><dd>Each frame restarts the voices. Braces pick the next value each frame and then cycle; ~ is a rest. For echoes and curves, write <code>play {x ~}</code>.</dd>
 <dt><code>rate 8000</code><code>bits 16</code><code>samples 65535</code></dt><dd>Sample rate, bit depth, and samples per frame.</dd>
 <dt><code>stereo mix</code><code>mute pluck A3 noise 900</code></dt><dd>Mix puts both voices in both ears, using FLAC's mid/side transform. Mute silences a voice.</dd>
+<dt><code>talk pitch 115 speed 1 size 1 lively 1 buzz 2</code><code>Hello world!</code></dt><dd>On the first line, this makes a voice say everything below it. Pitch is in Hz, size is the size of the mouth, and lively is how much the voice goes up and down. Buzz 0 whispers. Add <code>flac</code> for a FLAC file instead of Opus.</dd>
+<dt><code>hello{+3 x1.5}</code><code>tomato{T AH0 M AA1 T OW0}</code></dt><dd>After a word: semitones up or down, how much to stretch it, and the sounds to make instead of the spelling, as <a href="https://en.wikipedia.org/wiki/ARPABET">ARPAbet</a>.</dd>
+<dt><code>daisy{D4 .9s B3 .9s}</code></dt><dd>Sings the word: one note and length per syllable.</dd>
 <dt><code>opus</code></dt><dd>On the first line, this makes everything below it the audio data of an Opus file. A packet starts at each space and at letters such as d, h, l, p, t and x, which happen to be valid packet headers.</dd>
 </dl></details>
 </footer>
@@ -554,27 +561,18 @@ function compileFlac(text) {
   return {kind: 'flac', bytes: Uint8Array.from(w.bytes), tags: w.tags, audio, pcm, rate, wild, over, note, seconds: total / rate};
 }
 
-function compileOpus(text) {
-  let data = [...new TextEncoder().encode(text.replace(/^\s*opus[^\n]*\n?/, ''))];
-  if (!data.length) throw Error('Write some text under the opus line');
-  const pad = data[0] & 3 ? 1 : 0;
-  if (pad) data.unshift(32);
-  const cuts = data.flatMap((b, i) => b & 3 ? [] : [i]).concat(data.length);
-  const packets = cuts.slice(1).map((end, i) => data.slice(cuts[i], end));
-  if (packets.some(p => p.length > 254)) throw Error('More than 254 letters without a packet header; add a space');
-  const length = ([b]) => { const c = b >> 3; return c < 12 ? [480, 960, 1920, 2880][c % 4] : c < 16 ? [480, 960][c % 2] : [120, 240, 480, 960][c % 4]; };
-  const total = packets.reduce((s, p) => s + length(p), 0);
+const packetLength = ([b]) => { const c = b >> 3; return c < 12 ? [480, 960, 1920, 2880][c % 4] : c < 16 ? [480, 960][c % 2] : [120, 240, 480, 960][c % 4]; };      // in 48 kHz samples
+function ogg(packets, channels, db) {
+  const total = packets.reduce((s, p) => s + packetLength(p), 0);
   if (total > 48000 * 120) throw Error('Too long: keep it under two minutes');
   const ascii = s => [...s].map(c => c.charCodeAt(0));
   const le = (v, n) => Array.from({length: n}, (_, i) => Math.floor(v / 256 ** i) & 255);
-  const pages = [[[[...ascii('OpusHead'), 1, 2, 0, 0, ...le(48000, 4), ...le(-6 * 256 & 0xFFFF, 2), 0]], 0],
+  const pages = [[[[...ascii('OpusHead'), 1, channels, 0, 0, ...le(48000, 4), ...le(db * 256 & 0xFFFF, 2), 0]], 0],
     [[[...ascii('OpusTags'), ...le(0, 8)]], 0]];
-  const marks = [];                     // [byte offset in the text, seconds], one per packet
-  packets.reduce((t, p, i) => { marks.push([cuts[i], t / 48000]); return t + length(p); }, 0);
   let pos = 0;
   for (let i = 0; i < packets.length; i += 255) {
     const chunk = packets.slice(i, i + 255);
-    for (const p of chunk) pos += length(p);
+    for (const p of chunk) pos += packetLength(p);
     pages.push([chunk, pos]);
   }
   const bytes = [], tags = [];
@@ -586,12 +584,437 @@ function compileOpus(text) {
     bytes.push(...page);
     tags.push(...head.map((_, i) => i > 21 && i < 26 ? SUM : HEAD), ...chunk.flatMap(p => p.map((_, i) => seq < 2 ? HEAD : i ? PRED : START)));
   });
-  return {kind: 'opus', bytes: Uint8Array.from(bytes), tags, marks: marks.map(([b, t]) => [Math.max(0, b - pad), t]), audio: null, rate: 48000, wild: null, seconds: total / 48000};
+  return {bytes: Uint8Array.from(bytes), tags, seconds: total / 48000};
 }
 
-const compile = text => (/^\s*opus\b/.test(text) ? compileOpus : compileFlac)(text);
+function compileOpus(text) {
+  let data = [...new TextEncoder().encode(text.replace(/^\s*opus[^\n]*\n?/, ''))];
+  if (!data.length) throw Error('Write some text under the opus line');
+  const pad = data[0] & 3 ? 1 : 0;
+  if (pad) data.unshift(32);
+  const cuts = data.flatMap((b, i) => b & 3 ? [] : [i]).concat(data.length);
+  const packets = cuts.slice(1).map((end, i) => data.slice(cuts[i], end));
+  if (packets.some(p => p.length > 254)) throw Error('More than 254 letters without a packet header; add a space');
+  const marks = [];                     // [byte offset in the text, seconds], one per packet
+  packets.reduce((t, p, i) => { marks.push([cuts[i], t / 48000]); return t + packetLength(p); }, 0);
+  return {kind: 'opus', ...ogg(packets, 2, -6), marks: marks.map(([b, t]) => [Math.max(0, b - pad), t]), audio: null, rate: 48000, wild: null};
+}
+
+// ---- Talking. A voice is a buzz (or a hiss) ringing through a mouth, and a codec's predictor can be the mouth ----
+// Mouth positions: three resonances in Hz, then milliseconds and voicing. FRIC and BURST are bands of noise.
+const VOWEL = {IY: [[290, 2250, 2950], 120], IH: [[410, 1950, 2550], 85], EH: [[560, 1800, 2500], 100], AE: [[690, 1700, 2430], 140], AA: [[740, 1120, 2450], 140], AO: [[590, 860, 2430], 140], UH: [[450, 1050, 2250], 90], UW: [[320, 950, 2250], 125], AH: [[630, 1220, 2480], 85], ER: [[470, 1300, 1640], 130], EY: [[490, 1880, 2520], [330, 2200, 2750], 150], AY: [[730, 1200, 2450], [400, 2000, 2600], 170], OW: [[560, 1000, 2400], [370, 820, 2350], 150], AW: [[740, 1250, 2450], [430, 900, 2350], 180], OY: [[560, 850, 2400], [390, 1950, 2550], 190]},
+  SONOR = {W: [[300, 650, 2200], 65, .6], Y: [[270, 2200, 2950], 60, .6], R: [[330, 1100, 1480], 70, .7], L: [[350, 1050, 2750], 65, .6], M: [[260, 1000, 2150], 70, .4], N: [[260, 1500, 2550], 65, .4], NG: [[260, 2050, 2650], 75, .4]},
+  FRIC = {S: [[[4600, 700, 1.0]], 110, 0], Z: [[[4600, 700, .5]], 80, .3], SH: [[[2500, 400, .9], [3500, 600, .6]], 110, 0], ZH: [[[2500, 400, .5], [3500, 600, .3]], 80, .3], F: [[[1500, 3000, .06], [4500, 1500, .1]], 100, 0], V: [[[1500, 3000, .03], [4500, 1500, .05]], 60, .35], TH: [[[1600, 2500, .05], [4800, 800, .12]], 90, 0], DH: [[[1600, 2500, .02], [4800, 800, .03]], 45, .4]},
+  LOCUS = {B: [250, 900, 2250], D: [280, 1750, 2650], G: [260, 0, 2300], S: [320, 1650, 2600], Z: [300, 1650, 2600], SH: [320, 1900, 2550], ZH: [300, 1900, 2550], F: [330, 1000, 2250], V: [300, 1000, 2250], TH: [330, 1400, 2600], DH: [300, 1400, 2600]},
+  BURST = {B: [[700, 700, .12]], D: [[4200, 1000, .8]], G: [[0, 350, .7]]},
+  STOP = {P: 'B', B: 'B', T: 'D', D: 'D', K: 'G', G: 'G'};
+const BW = [70, 95, 140, 220, 300], UPPER = [3400, 4400], EVEN = .6, TILT = .88, SPAN_MS = 40, BREATH = 1, CLOSURE = 1, SPEED = 1.008;
+// Probability tables for Opus's speech codec, from RFC 6716 s4.2.7 (medium band)
+const TYPE = [[26, 230, 0, 0, 0, 0], [0, 0, 24, 74, 148, 10]],
+  GAIN_HIGH = [[32, 112, 68, 29, 12, 1, 1, 1], [2, 17, 45, 60, 62, 47, 19, 4], [1, 3, 26, 71, 94, 50, 9, 2]],
+  GAIN_STEP = [6, 5, 11, 31, 132, 21, 8, 4, 3, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+  LSF1 = [[44, 34, 30, 19, 21, 12, 11, 3, 3, 2, 16, 2, 2, 1, 5, 2, 1, 3, 3, 1, 1, 2, 2, 2, 3, 1, 9, 9, 2, 7, 2, 1], [1, 10, 1, 8, 3, 8, 8, 14, 13, 14, 1, 14, 12, 13, 11, 11, 12, 11, 10, 10, 11, 8, 9, 8, 7, 8, 1, 1, 6, 1, 6, 5]],
+  LSF2 = {a: [1, 1, 1, 15, 224, 11, 1, 1, 1], b: [1, 1, 2, 34, 183, 32, 1, 1, 1], c: [1, 1, 4, 42, 149, 55, 2, 1, 1], d: [1, 1, 8, 52, 123, 61, 8, 1, 1], e: [1, 3, 16, 53, 101, 74, 6, 1, 1], f: [1, 3, 17, 55, 90, 73, 15, 1, 1], g: [1, 7, 24, 53, 74, 67, 26, 3, 1], h: [1, 1, 18, 63, 78, 58, 30, 6, 1]},
+  LSF_MORE = [156, 60, 24, 9, 4, 2, 1],
+  BLEND = [13, 22, 29, 11, 181],
+  LAG_HIGH = [3, 3, 6, 11, 21, 30, 32, 19, 11, 10, 12, 13, 13, 12, 11, 9, 8, 7, 6, 4, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+  LAG_LOW = [43, 42, 43, 43, 42, 43],
+  LAG_STEP = [46, 2, 2, 3, 4, 6, 10, 15, 26, 38, 30, 22, 15, 10, 7, 6, 4, 4, 2, 2, 2],
+  CONTOUR = [33, 22, 18, 16, 15, 14, 14, 13, 13, 10, 9, 9, 8, 6, 6, 6, 5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1],
+  PERIODICITY = [77, 80, 99],
+  LTP = [185, 15, 13, 13, 9, 9, 6, 6],
+  RATE = [[15, 51, 12, 46, 45, 13, 33, 27, 14], [33, 30, 36, 17, 34, 49, 18, 21, 18]],
+  COUNT = [[131, 74, 25, 8, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], [58, 93, 60, 23, 7, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], [43, 51, 46, 33, 24, 16, 11, 8, 6, 3, 3, 3, 2, 1, 1, 2, 1, 2], [17, 52, 71, 57, 31, 12, 5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], [6, 21, 41, 53, 49, 35, 21, 11, 6, 3, 2, 2, 1, 1, 1, 1, 1, 1], [7, 14, 22, 28, 29, 28, 25, 20, 17, 13, 11, 9, 7, 5, 4, 4, 3, 10], [2, 5, 14, 29, 42, 46, 41, 31, 19, 11, 6, 3, 2, 1, 1, 1, 1, 1], [1, 2, 4, 10, 19, 29, 35, 37, 34, 28, 20, 14, 8, 5, 4, 2, 2, 2], [1, 2, 2, 5, 9, 14, 20, 24, 27, 28, 26, 23, 20, 15, 11, 8, 6, 15]],
+  SPLITS = {16: [[126, 130], [56, 142, 58], [25, 101, 104, 26], [12, 60, 108, 64, 12], [7, 35, 84, 87, 37, 6], [4, 20, 59, 86, 63, 21, 3], [3, 12, 38, 72, 75, 42, 12, 2], [2, 8, 25, 54, 73, 59, 27, 7, 1], [2, 5, 17, 39, 63, 65, 42, 18, 4, 1], [1, 4, 12, 28, 49, 63, 54, 30, 11, 3, 1], [1, 4, 8, 20, 37, 55, 57, 41, 22, 8, 2, 1], [1, 3, 7, 15, 28, 44, 53, 48, 33, 16, 6, 1, 1], [1, 2, 6, 12, 21, 35, 47, 48, 40, 25, 12, 5, 1, 1], [1, 1, 4, 10, 17, 27, 37, 47, 43, 33, 21, 9, 4, 1, 1], [1, 1, 1, 8, 14, 22, 33, 40, 43, 38, 28, 16, 8, 1, 1, 1], [1, 1, 1, 1, 13, 18, 27, 36, 41, 41, 34, 24, 14, 1, 1, 1, 1]], 8: [[127, 129], [53, 149, 54], [22, 105, 106, 23], [11, 61, 111, 63, 10], [6, 35, 86, 88, 36, 5], [4, 20, 59, 87, 62, 21, 3], [3, 13, 40, 71, 73, 41, 13, 2], [3, 9, 27, 53, 70, 56, 28, 9, 1], [3, 8, 19, 37, 57, 61, 44, 20, 6, 1], [3, 7, 15, 28, 44, 54, 49, 33, 17, 5, 1], [1, 7, 13, 22, 34, 46, 48, 38, 28, 14, 4, 1], [1, 1, 11, 22, 27, 35, 42, 47, 33, 25, 10, 1, 1], [1, 1, 6, 14, 26, 37, 43, 43, 37, 26, 14, 6, 1, 1], [1, 1, 4, 10, 20, 31, 40, 42, 40, 31, 20, 10, 4, 1, 1], [1, 1, 3, 8, 16, 26, 35, 38, 38, 35, 26, 16, 8, 3, 1, 1], [1, 1, 2, 6, 12, 21, 30, 36, 38, 36, 30, 21, 12, 6, 2, 1, 1]], 4: [[127, 129], [49, 157, 50], [20, 107, 109, 20], [11, 60, 113, 62, 10], [7, 36, 84, 87, 36, 6], [6, 24, 57, 82, 60, 23, 4], [5, 18, 39, 64, 68, 42, 16, 4], [6, 14, 29, 47, 61, 52, 30, 14, 3], [1, 15, 23, 35, 51, 50, 40, 30, 10, 1], [1, 1, 21, 32, 42, 52, 46, 41, 18, 1, 1], [1, 6, 16, 27, 36, 42, 42, 36, 27, 16, 6, 1], [1, 5, 12, 21, 31, 38, 40, 38, 31, 21, 12, 5, 1], [1, 3, 9, 17, 26, 34, 38, 38, 34, 26, 17, 9, 3, 1], [1, 3, 7, 14, 22, 29, 34, 36, 34, 29, 22, 14, 7, 3, 1], [1, 2, 5, 11, 18, 25, 31, 35, 35, 31, 25, 18, 11, 5, 2, 1], [1, 1, 4, 9, 15, 21, 28, 32, 34, 32, 28, 21, 15, 9, 4, 1, 1]], 2: [[128, 128], [42, 172, 42], [21, 107, 107, 21], [12, 60, 112, 61, 11], [8, 34, 86, 86, 35, 7], [8, 23, 55, 90, 55, 20, 5], [5, 15, 38, 72, 72, 36, 15, 3], [6, 12, 27, 52, 77, 47, 20, 10, 5], [6, 19, 28, 35, 40, 40, 35, 28, 19, 6], [4, 14, 22, 31, 37, 40, 37, 31, 22, 14, 4], [3, 10, 18, 26, 33, 38, 38, 33, 26, 18, 10, 3], [2, 8, 13, 21, 29, 36, 38, 36, 29, 21, 13, 8, 2], [1, 5, 10, 17, 25, 32, 38, 38, 32, 25, 17, 10, 5, 1], [1, 4, 7, 13, 21, 29, 35, 36, 35, 29, 21, 13, 7, 4, 1], [1, 2, 5, 10, 17, 25, 32, 36, 36, 32, 25, 17, 10, 5, 2, 1], [1, 2, 4, 7, 13, 21, 28, 34, 36, 34, 28, 21, 13, 7, 4, 2, 1]]},
+  SIGN = [[[2, 254], [207, 49], [189, 67], [179, 77], [174, 82], [163, 93], [157, 99]], [[58, 198], [245, 11], [238, 18], [232, 24], [225, 31], [220, 36], [211, 45]], [[1, 255], [210, 46], [190, 66], [178, 78], [169, 87], [162, 94], [152, 104]], [[48, 208], [242, 14], [235, 21], [224, 32], [214, 42], [205, 51], [190, 66]], [[1, 255], [162, 94], [152, 104], [147, 109], [144, 112], [141, 115], [138, 118]], [[8, 248], [203, 53], [187, 69], [176, 80], [168, 88], [161, 95], [154, 102]]],
+  LSF2_PICK = 'aaaaaaaaaa bdbccbcbbb cbbbbbbbbb bccccbcbbb cddddccccc afddccccbb accccccccb cdgeeefeff ceffefegee ceehefeffe edddcdcccc bffgefefff chegffffff chfffffgfe ddfeefefee cddffeeeee ceegefefff cfegfffefe chefefefff cfeghgfgfe dghegffgef chgeeefeff effeggfgfe cffgfgegee efffdheffe cdeffgeffe cdcddecddd bbcccccdcc effgggfgef dffeeeeddc cfdhffeefe eefefgfgfe'.split(' '),
+  WEIGHT_PICK = 'ABAAAAAAA BAAAAAAAA AAAAAAAAA BBBAAAABA ABAAAAAAA ABAAAAAAA BABBAAABA ABBAABBAA AABBABABB AABBAABBB AAAAAAAAA ABABBBBBA ABABBBBBA ABBBBBBBA BABBABBBB ABBBBBABA AABBABABA AABBBABBB ABBAABBBA AAABBBABA ABBAABABA ABBAAABBA AAAAABBBB AABBAAABB AAABABBBB ABBBBBBBA AAAAAAAAA AAAAAAAAA AABABBABA BAABAAAAA AAABBABAB BABBABBBB'.split(' '),
+  WEIGHTS = {A: [179, 138, 140, 148, 151, 149, 153, 151, 163], B: [116, 67, 82, 59, 92, 72, 100, 89, 92]},
+  MOUTHS = [[12, 35, 60, 83, 108, 132, 157, 180, 206, 228], [15, 32, 55, 77, 101, 125, 151, 175, 201, 225], [19, 42, 66, 89, 114, 137, 162, 184, 209, 230], [12, 25, 50, 72, 97, 120, 147, 172, 200, 223], [26, 44, 69, 90, 114, 135, 159, 180, 205, 225], [13, 22, 53, 80, 106, 130, 156, 180, 205, 228], [15, 25, 44, 64, 90, 115, 142, 168, 196, 222], [19, 24, 62, 82, 100, 120, 145, 168, 190, 214], [22, 31, 50, 79, 103, 120, 151, 170, 203, 227], [21, 29, 45, 65, 106, 124, 150, 171, 196, 224], [30, 49, 75, 97, 121, 142, 165, 186, 209, 229], [19, 25, 52, 70, 93, 116, 143, 166, 192, 219], [26, 34, 62, 75, 97, 118, 145, 167, 194, 217], [25, 33, 56, 70, 91, 113, 143, 165, 196, 223], [21, 34, 51, 72, 97, 117, 145, 171, 196, 222], [20, 29, 50, 67, 90, 117, 144, 168, 197, 221], [22, 31, 48, 66, 95, 117, 146, 168, 196, 222], [24, 33, 51, 77, 116, 134, 158, 180, 200, 224], [21, 28, 70, 87, 106, 124, 149, 170, 194, 217], [26, 33, 53, 64, 83, 117, 152, 173, 204, 225], [27, 34, 65, 95, 108, 129, 155, 174, 210, 225], [20, 26, 72, 99, 113, 131, 154, 176, 200, 219], [34, 43, 61, 78, 93, 114, 155, 177, 205, 229], [23, 29, 54, 97, 124, 138, 163, 179, 209, 229], [30, 38, 56, 89, 118, 129, 158, 178, 200, 231], [21, 29, 49, 63, 85, 111, 142, 163, 193, 222], [27, 48, 77, 103, 133, 158, 179, 196, 215, 232], [29, 47, 74, 99, 124, 151, 176, 198, 220, 237], [33, 42, 61, 76, 93, 121, 155, 174, 207, 225], [29, 53, 87, 112, 136, 154, 170, 188, 208, 227], [24, 30, 52, 84, 131, 150, 166, 186, 203, 229], [37, 48, 64, 84, 104, 118, 156, 177, 201, 230]];
+// How English is spelled, learned from CMUdict (copyright 1993-2015 Carnegie Mellon University, see assets/CMUDICT-LICENSE.txt)
+const OUTCOME_KEYS = [...`#%&*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_abcdefghijklmnopqrst`], OUTCOMES = `E - N T B D S L V R X i O F H 3 U j P q 9 l W d 5 g k c p3 1 6 b o J m f p a Ed Z pE C K 2 A r M p2 8 e p1 7 4 cj jV Ec 9q nV G n 6V oF 0 Q Ne Ee h ck I oE lV oR Nj rE Bi bR`,
+  RULES = `'%(m#s&)a#(a%b#(_#(b,dPe,hPn,)b0(b,l#)c,(l#(_0))f,(l0)g,(l0o#)h#(i,(e#))j,l,(a#e0i#l#o,(_0))r#(_,b,)s#(o,)t#(_,b,i#(s0)l#(_0(o,)s,(e0))s,)u%(b+))c,(_#(a,c#(_#(ePi,))e0kPt,)b,(a#tP)e%(t,)f,(e0(r#)i#)g#j,(i#o0)l,(e0(a#k#)i0r#)m#(k,)n,(c#e#h+l#o#y#)o%(t,)p,(e0)r,(cPe0(r#)h#(_0)i0l#t,(a#)y#)t,(e0l#o+)v,(ah)y+)d,(_#(d,(_,(i#))vP(_P(a#e,(_,(nP))o,)))c0(a#(i0)d,e0(a#)o+)e%f0g0(g,i#o+)h,(e0i+)j0k0l,(a+e0y0)n0(a+u#)o%p,(a+e0)r0(_,d,f,i0(_0(c,s,)e,t#)o+(a#)u,)s,(aSe0o#v#)u+(e0)v0w+(e0))e%(fQh%(l#)n#r0)f,(_#(gPr,t,)e%(t,)l+o%s0w+(e0))g,(_#(e0i,n,o,)b,(e-(_0)o0)c0e%g0(g,)i#(e%o+(d,))k#l,(e+(l-)h#i0o#u0(_#))m,(e#(m-))n#(_,aSe#(e0)g,s,)p0(a#o#)r,(a+e-(_0a+t0)r0(a#)u#)s#t#(_,e#(n-o+s0)g,i0o,)u#v#(e-r0u0)w,(e0)y#)h#(_+(e#o#)b+h+u+y+)i0(_&(d0l0m0s%)f&(l0n0t0)g0(n0(a&r#))h&(_%l0n0t0)k%l0(_%n0(l#)r&)n0(_%r&)p0(r&)s0(_%d&)t0(r&w%))k0(_#(e0)e%(d0t0u0)n0(aS)o%p,s0(aSi+)vP(i+)y+z+)l#(_,(a#(_#(b,m,))d5i#(_#(a0b,e0))l,(_,(_%o#u#))m+o#r5t5u#w5)b%(_#a,c,d5e0i#k5m+o#s#t5)c#(c,d5e0i,l%(_%(a,o,)o#s,)m+o,p,v,)d#(e0l,(n#))e%(i%(r#(t,)))f%(c,s5t5)g#(e0l,(e#)v,)h,(_#(t5)a#e0l,(_,(u#w%))t5)m#(e0fPi,(o+)l%(_,h&r#)t5)o%(a+)p,(_#m+)r#(l#(_,h%))s#(a,e0l,m,(p+)t5v,)t#(e0g,i,(i#(a,t,)n#(t,))k%l#(_,(e%)e,s%(a#)))u#(i+(d,s#t,(s#)x,))v#(dPi,l,u,v,)w%(_#d5l%(s+)n5t5)z+)m,(_#(_,b,nPp,s,)c,(i#)d,(e#(_0)i0s#(_,))e%f#(e0)g,(e0(i#)y#)h,(_#(g,)a+(s0)b,(c0)e0)i#(o%)j0(a#(a+)m,)l,(a#(l+)e0(_#i#))m+(e#i0m,)n0(a#i,o#)o%r,(a#e#(f0)i#(e,)o#)t,(a#e0i,(e#i#)o#)w+y+)n,(_,(n,(_,(o#))o#t,(_,(aPi,(_,(cPgPqP))))y&)b,(_#a#(a,)e0)c,(_#(_,)a#(i,)e0(c#)s#t,(i#))d,(_#e0g0t#)e%(_%(c#n#r#)d,t#(m%))f,(a#e0t,(n#))g#(d,g,z,)h,(_#e0g,(c0)y#)i#(a,e,g,i,(l+)n,o+(p,))l,(_#(i+)c,(a#(h,)u#)d,(e#k#l#o#r#t#)e0(p,(_0))o+t,(a+l#u#))m#(a,c,(r#)d,(r#)g,h,i,(_,(a0p#)o0(z#))n,(h#r#t#u#)s#(_,)t,(r#)u,)n#(a,c#(_,i,)d,i,n,o,)o%(n,)p,(y#)r,(c,(a#e#g#r#u#)e0g0(o#t0(_,l,)w,)i0o#sP(_,)t#(_,f,u+))s,(_#d,(u#)e0t#(_,y,))t,(_#(s,)c#e0o+s#(_,)t#(_,s#(i,))y#)u+(cSg,ip)v,(_#a+(a#)t#(a+d,))w+(_+(o#)c#)y#(a+g,k,n,))o%(nh)p,(_#(e0h,r0t,)c,(a#(_0(c#))e0o#)e%(p#(n,))h,(e0(c,)i#)i#o%p0(p,)r,(e0h,(a#g,(e#y#))i0(e#)y#)s#(l,)t0(_,h#p,s,u#)w+)q,(o+)r+(_+(a,i&(_&(s%))o%r%)b+(e&i&o%r,(m&))c+(a&e&(_&(e%s%))i&o&r,(s+)u%y&)d+(d%e&i&(n%)r&s%y&)e%(m+t+(_%n%))f+(e&r&)g+(_%a%e%(_&)i&(r%)o%r&y%)h+(a&(_%)d+(c%)e&o&r&)i%(a+c+)k+(a&d%e&i&)l%(e&g+i&k+m+s%(_+)v+)m+(c+(_+(eS))e&i&(b%)o%r&y&)n&(_%a+c+(a%)d+(y%)l+)o%p+(a&(e%)d%(_+)e&i%(m&s&)o%r&)r&(d+)s+(_%a&cSdSi+(s&)y&)t+(a%d+(s%)e&i&y&(n%o%))u+(a&(q5)e&i&r5t5y&)v&(_%g+m+n+r+)w5(d%(_5a5)e&i&)z%(e#r+))s,(_#(_,h,i0k,p,t,(_,(o#)))b,(e0i0)c,(_#cPe0i0)d,(_#)e%(_#(s%)s#)h,(e0i#)i#(t,)l,(_#e0)m,(_#aSo0)n#(h,i0s,)o%r,(_#e0i0(a#)o#s,(r#))t,(_#i#t0(a,n,)y#)u+(i0)v#(c,i0t#(_,))w+(t0))t0(_#(_,k,m,w,)b,(e0i0o#)c0(_,a,c,h,(s0)s,t,w,)d0(o#)e%(e%(r0(d%(c0)n%))i%(r0)r#)f+(_,e0i#t,u,)g0(_,a+h,t+)h,(_,(w4)e0(w4))i0(_#h#r#)k0(a+h,)l0(_,b,c,f,h,i0(_,(nS)e0(v#))r#s,t,v,)m,(e0(_#a#i#(d0))i,(a,(o0)i0m0r0(v#))o#(i0)r0sSu#)n0(_,c,e0(a#u#)h#i0(_,(v0)r0(v#)u#)o0(a#e#)t#u,(g#))o%p,(e0(_,)h#(_,(e#)o,)i0r0)r0(_,a+(t,)c,e0(e0(_0(d#)l#)f#i#t0(g,r#)u#(d0))h,(a#)i0(_,(n0)c,e0(v#)r,)r#s,t,u,(e#))s0(_,i0(_,)u,)t0(_,i0(n0(v#)s0(c,s#))s,t,u,)w5(c+s+t+)y#)u%(_%(c+n,)c%(s+('%e%))e1(t%x%)l%(g,(s%)))v0(_#(i0)b#c,(a#(_,)o#)e%i#j+l0(_+a+i,(s+))n,(a#e0)r,(a#(_,t,)e0(n,t,))s0(a,)u+)w%(_#(e+f+k%)g+(k%)h%(a#)k+t#w#z+)x,(o%)y%z0(_#(t,)e%g#h,(e0)i,j,k+n,(i+)p,))b[(_[(m%)b%(a%(l[)i[(o%s%y%)o%(l[)u%(l[))l[(b#)p%s[(m%)t%(o[))cB(_B(b^c^d^l^)b^(m_)cB(_^e%i%m#o%uB(a%i%u%))dB(_^m_)e8(o8(aA)s%x%)f_g#(a%)h%(_%(e%(_%(mB))lBrB)cBeB(_%(lBtB)e%)i%(aB(r%)oB(t%))n%(oB(o%)rB)o%(_B(o%)aBrB)r%(a%(aB)e%(oB(d%))i%(aB(n%))sByB)s%(eB(r%)oB)yB)i8(a8(a%o%)c8(_?)e8(a%(rA))i8(a%e%o%)o8(a%(s%(t8)))r8(a%)s%u8(a%u%)x%)k%(m#)lB(m_)m_(aB)n_(aBiB)oB(c%(_BlBnBoB))p^(m_)q%(m#)uB(cB(m%(uB)s%))y8(s%)z?)dE(_E(d%eE(_E(c<f<h<(_<(tE))k<p<s<(_<(iEoEuE))x<))hepese)dE(aE(e%(_EsE)l%(sE)y%)e%(i%(rE))iE(lE(f%w%)y%)n%oE(e%)uE(_%e%(sE)y%))eE(dE(n%))g%(nE)hE(d%)iE(d%(eEnE))j%lE(d%(iE))rE(d%)sE(d%)tE(r%)uE(aE(aF)eE(cE(_F)lFrF)oE(lF)))e%(_%(e/)a/(_/(r%(_%(p*r*s*)))b/(r&(_&(d*))u%)c/(b%n%u%)d/(d&f&r*t&v&)f/(r*)g%(r*)h&(_/l/(_/(t&))p/r%s/(p&)t/)j/(l&)l/(r*(_%)s/(p&(e/))u%)m/(r*s&)n/(_7n7r*(u%))p/(r*)r/(b%c/(_7(h/)r7)d&(_/(_&y&))f%k%(c/f/t/w/)l/(e7)r*(i%o%)s/(b&t&(o/))t/(c7(u/)g%h&)u%)s/(n%r%)t/(d&k%r&u%)w&(k/n/s/v/)y%(r*(_*(n%))))b%(_&b/d&(a#r-)e/h/l#(a&(d%)e%)p&r%(e-u7)w&z/)c&(_&(c-l-)b&(a-i#o-u-)d-(i-(_-(d*m&))k&o&(_&(d-m/)))e/(h/(p%))i%r&(a7(o%)e-(_-(i#n/))h7(b&p%)i/(_#(p-))l-(o%)o&(_&(n/(_/(c&n7))r#u-v-))r&(_&(u#)a%i%)u-y7)s&(l-r#(_/)u-(r#))x#)d%(_&b%(d&i/p&r&s&)c%(a/e/i/u/)d-(i&)e/(i%l%y%)f%(e&)h%(d&g&r/u&)j&l%(g&(w-))m%(a&d&e/i&(_&(a/o/u/)m/o/r/)y#)p%(a&d&e/(_#)i/(x#)o/(_&))r%(_%(_&b&d-f-)a&d&e/(_7(e-s/)f&)f&g&h&i&(_7(r/)g/p-(s/))m&n&o0(_7)s&u#)s%(a-u-)t-w%(d&e/g&n&))e%(c%(d%(x/))h%(k/s/)k%(l/n/p%(_/))m/n%(d/)p%(c/d/)r%(d%(b/)p/z%(b/))s/(i%)u/(r%)w%(k/p%(_/)))f-(a&c%e/h&i%j&l&(i%)m%n#(f-)o%p%r-(e&i%(_#(l7))u#(_#(e7g&n-)a%))s%(_U(o#))t%(a&f&))g&(_&(o/r-y-)b-(g&)d-(a0)e%f%i%l&(a#(_/(c&)l/(t#))e&(i#)i&(_&(o/t#)))n#(a#(_&)r/)r&(a-(g#)e7r-)t#u%)h%(b-r%(a/e-(o%))v/)i%(h%(r&)r%(m/n/(e%)))j-k%(_&h&l&p/r&(i7))l&(_&(a-e-(_-(g&m&p&v&))i-u-)a%b&(_#(o&)i-(n#)o-s#)c&(a%e&(a%)l&(n#x#)y%)d-(_#(a&i&)e&(_-(g&)o#)i-(a#i%(t&)n#o#)l&o#p&s#y%)e/f&(_#i#(i%))g#(i&l&y%)h&(_#i/(c#)o#)i%(_#e&l&)k&(_#y%)m&(_#e%i#(i%)y%)n#(l&(n#)y%)p&(e%)r-(_#e%(_-(a7v&))l&(r#)o/s#y%)s&(_#a#e#(a%)i#o#s#y%)t&(l&(a#n&(e#))y%)u#(a0c&l&y%)v#(o&(r#)v&y%)w&(_#e#l&(o#)s#)x#y&(a%i%)z#(l&))m&(_&(a7bUe-i&(_&(t-))o-p&(_&(lUo-)))c%d&(_#a-e-(s#))e%f&(a/)g%(s&)h&(a#(c-)e/sUu#y#)l#(a%e#(c&t%)i&m&o&u/)n#(e%(e#)o-)o#r&(a-(c/p/)e%(_-(d&)p/(d7)t/(n#))i7(pU(s&u/)t&)o7(e#pUt&))s&(a%e%(_#))t&(_#a#e%s#)v%)n#(_U(e&g&(_&(aUl*r-u-))j&l&o-q-t&(_&(aUh-i-r&(_&(e+uU))))v&z&)b&(_#)c&(a-(r#)c#e/s&(i#)t&(e#n#(i&)o#))d#(a/d&g&i-(r#(a/))n&o-s&(r#)t&(i&(_#l#s#)n#(a&)o#u#)y-z&)e/f&(_#)g#(d&(e#)e&(_&(t#))i/(o&)o&r+t#(_&))h&(_#(w&)e#o#)i#(d&(f%)e%n&)j&k#(d&n&y&z&)l#(d&(a#)e/(t%)g&(l#)i&n&t#(_&e&p&))m#(_#(_&n&s-)c&(e#)d&g&i/s&t#(_&a#(a&)e#(a&e&i&o&)i#(a&i&)mU(a#)n#(a&)u#(a&))u&)o%p&(_#e#(_&)h#i#(_&(s/))s&(m#p#)t&(r#))r#(a/(g#)c#(d&f&t&w&)d&g&i&n&o&(g#)t#(_&b&p&t&)z&)s&(_#c#g#(i-)i/o/)t#(d&n&s&(h#t#)t&(a#s#)u&)v&(_#a#e/(_&i%)i/(_&e%u#)l#s#u#(_&))w&x/y&(a/))o7(g%(f&g/l7)h/j&k%l/(d%n7(_/))p/t7(_0))p&(d-(t&u&)e/l&(h#)m%r&(a7(c&)e-(c0)l-(_-(i&))o-r&(_&(o/)t#)u7)u%)q-(d#h&r/(u/(_-(i&(_&(r7)))))s#(u#(_/)))r%(_&(a-e-l%n%o-s%u/)a&b%(r&)c%(e*(_&(a*)r%))e*f%(e%(r*)r%(_&(a%)))h%(a&e&(d*n*o*p*t%(_&))i&(t%)o&(r/)r&u&)j%(e&i&r&)m%(i&(m%s%)r&)p%(i*(_&(o*p%)m*(n%)x*(m&)))r%(a&o7u/)s%(i*)t%(e%(s%(o&))i%(_&a*(n%)e*(n%)s&(n%o*))r&(a%e%n%(o&)))v%(i%(_&))z%(o*))s%(_&(t&(_&(a-oU)))b%(i-o-s&t&)c#(c&h%s&(e&(a#))t&)d%(c-e-i-k&o&p-(_-(e&))s#(_-)t#(_-(i&)e&))e/(e%)f&(_%a%)g#(t&)h#(_-(c-(_-(t#))t%)e/h&i&(o/t#(a/))s&t&(g#s#t#))i%(t#(r%))j&k%(t#)l%(b&c&(e#)i/s#(_&b&)t&(a-d%i%l#t#))m%(e/m&s&t&)n#(_%d%e/i/o%s#(_&o-)t#(_&))p%(o0s&t&(a#))r&(_%a/e-(_-(a7)o%p#(n&(e-)))i-(p&)o&(_&(r-u/))p-(_-(i&)r#t&)t&(_&(o-r7)a#e#(i&)o#)u-(_-(r&)))s-(_-(s#)h%s&t#)t%(s#(_&)t&(a#h#t#))u%(s&t&)v%(s&t&(a#(o%)r#))w&(_%o%)x#y%(t&)z-)t&(_&(e-)b&(r-w-)d-(o&t&)e/(a%)i#(n&t&z%)k#(c&t-(_&))l#(_#(_&a0k-o-)e/i/(h&)o%(e#)t&)m&(_#(_&)e/(a#e#o#)i&(_#o%))n&(a#e%r#s#)o#p#(a&e/(m#)r&(r#)t&u&)r&(_#a-(a%i%)e7(c/)r7(_7(o&))s#t&(p*r-)u-))v&(_-(e&(_&(n/(_/(t-))))i&(_&(c-l/)))d-(_&a&i/(_/(c-l&s-)))e/f/i%l&(a#i#(_&))r-(e-(_-(l&n&))i7(_7(v-)c&p/)o&(_-(l&(_&(t-v7))))v&)t/)w%(_Kb-e/fKhKkKpK(r%)r%(a-r7))x-(_-(c-(_-(a&o&))e&(_&(m-))i&(_&(s-))q&t-(_-(oUrU(_U(a&)))))d&l&m&r&s&t&v&)z&(e/(e/(u%))vU))fW(f%)g@(_@(a;e;g;i;o;r;u;)a;d;(n@)eF(_F(a;d;i;t;y;)aF(rF(e;r;))eF(l;r;)g;(r;(a;(aF)i%)sF)nF(dF(o@)rF(i@(e;i;n;p;t;)o;u;))oF(l;t;y;)rF(i;rF(u;(yF))t;))g%(e%(a;)i%(e;(d%n%)))h%(_;a;f;g;n@r;)iF(_;(aFnFoFuF)c;eF(n;(rF))g;nF(n@(aFeFuF))rF(v;)s;w;)l;(n;(y@))m;(dFn@)n;(_%i%(a;i;(e%s;(n%))o;(s%))n@)o;p;(n@)r;(g%(a;))s@(a;e;g;i;o;r;u;)u;w;(n@)yF(g;))hL(_A(a%c?(_?(o%(_%(o?))sA))e%g%h%k%o%pWtIu%)aL(b%c?(e%(sA)n?(e%)r?(_?(a%)a%))d%g%(mL)k%(rL)pWsAtI(i%)w%x%(lL)z%)b%(c?sAtI)cI(c?sA)dI(c?)eL(c?(_A(n?)d?(s%y%)fAlA(a?t?)m%s?(r%(_?))tA(r%t?))g%(aL)pW(nW(ed))sAtZ(aI(eL)bIfIlImI(_Z(eI))nI(_Z)oIrZ(_I(eZ)nI)sItIwI)w%)fI(c?sA)h%(c?tI)iA(_LaLc?(a%(_?)d%fAoA(c%)t?(r%)v%)d%eLgWhLi%nLoLpWr%tI(nI(aZiZ))w%x%)l%(pWsAtI)mA(_La%c?(iA)e%o%tZ(a%))n%(pWsAtI)oL(_L(nL(_L(o%))uL(_L(r%)))c%(_?c?k?m?o%(_?)p?(y%)v?w?)g%(rL)pW(lL)rL(d%i%)sA(n%(_A))tI(m%(aZ)oL)wL(a%o%p%)zT)pIqIrI(a%c%e%pWsAu%)sI(_Ac%g%k%o%pW)t%(sAtI)uL(c?(tA)pWsAtI)wI(_LcAg%sA)yL(c?(_?(r%))g%pWr%sAtI(_I(rZ))w%))i*(_7(_.a.e0i/oN)a7(a.b7(s.)cA(r7t7)d7(b.g.l.(r%)m.n7(_Q)p.)e/g%j/lK(b.i7n7(aKe.p.)s7t7)n7(b.rK)q/r7(g-h.)sT(c7h.nT(sA)s7)tA(nA(_7s%)r7t7))b#(_*b.f.g*(l#)h*(e.)k*l*(a-i#l#r#(_.)u#)r*(a.e.i.l#)v.)c-(_.(h/)d*(_-a#e-(_.)s-t*(_-(i*)n.r-))e.f#(_-a#(i#(l-n-))i*k-t*)h-(c*k*)k*l-(a-(p#(n-))e.(a#o/)i*k*t*)m-(i#k*(m-)r.)n-(a-(u#)e.(u#)h*i*(e/)k*(a-i-))oN(_-h/)p*(_-a-e.o/s-)r-(a-(e#f#r#)e.h*(d-e-t-)i*k*(d-e-r-)o/(p#)t*u*)s-(i*k*)t-(e#i*(c#i-(a*)o-)k*l#(s*)u*)u*(e%i#)v*(_-e#(_.)h-)w*(h-(_*)))d.(_Q(a.i*l.o.)a%b*(e.i.)c.(_#e.(c#n#))d*(a#)f#(d*g*)g*(_#)k*l.(_#a#(l-)d*s*)m*(a-)n-(e.)oNp#(e.(e#u-))r*(a.e.)s.(e.(e.(n-)n*(_.)s#)y-)v.(_-e.(_*e#)u*)w.(d*o*))e7(c7(nA(n#s.)t.)d7(r%t.)f.(_7l/n/)h/(_7r.(t7)s7)l7(b/d.(l7)f/n7(c.)r.(a*d7e*lK)s7(f.p.)u%v/)n7(c/lK(_/)nK)p7(c/d.l/r*(o7))r7(d7(f/t.)f/g/k/n%(e7o7t7)s7(d.p/)t.(n7)v/)s7(g/uK)t7(nA)u.v7(wK)w/(_7)y/)f#(_*d*(i#y#)e.f*g*h*l.(f*(i#)i#t*y#)n#(f*i#(g*(e#)))r#(e.f*(e#)l.t*)t#(_/f*(n#)l.)w.(t*))g.(_*a%b*c*d*(a-eQ)e0(h0(h.))f*(h.)g*j*l.(a#(_*o-)e#(b.)i*r#)m.(o/r#(_.))n.(a%g*)oNp*r.(_*a-e*g*i*o*s*u/)t#(_*e.h.u/)v*(a#)w*(h.)z-)h7(h/n.)i%j.(e0)k.(e/(o0)k/n-(i*)r.(_-s-)v*(i.)w*)l*(a%b*(_-e#i*(a*(z#)o#(t*)))c#(i*)d*(a.e.uQy#)e0(a/l.(v0))f*(e.)g*(a#e#)h*(d.(_*c.(r*))e.(c*pQ)o#)m*(a#e.y#)n*(e.)oNp*(a.e.(e#)i.o.y#)r*(_#e.(c#)s#y#)s*(_#e.(s#)o.s#y#)t*(a#e#(_.n.pQx.)y#)v*(_#e%s#)w*(d.(e*)e.)x.)m*(a%c#d-(e#(_-)m*p*)e.(b-)g#(m*)h*(a/(_*)e.)k*(o#)l*(a.b.(_*)e#(_.))n#(b*e-p-)r*(a.(r-)e.(e#t#)o#)s*(a/o-)t.(_#a#b*e.(n#(_.))i#(n*)m*o#u*(p-))x#)n%(_*(_-n%)b%(_-a#d.e.(a#)s#)c%(a#c*d*e*(c/i#)i/o/t*)d%(_-a#(_.n-)e.i/k*o.)e.(_.(r*s0)c-f-g/(o%y%)v-)f.(_-c*g%(_*)i*(e#(n.))l*n%s*)g%(_*a#e#i*s-(_*r#))h%(_*(p#)a.d*(e.)e.(c/p/)i.k*o/(r.)s#t*y.)i/j*k%(_-(s*)c*d.(e*)h*i/k*s-(_*))l%(_-a/(c#)c*d*(b.)e.(p#)g%(_*)i*(l/)k*o/q*s-t*)m%(_-(a#)a#(_/)c*d.e#(_.d.)i*(e#)o-(a/o#)s*t*u*)n%(_-a/e.h-i/j*t-)oN(c*g%)p%(_*(p-)c*e.(p7)i*k*o/(s-)p*s*t.)r%(_-a/(u#)c*d.e/(h.)g%(f*g*y*)i*k*o/s*t*(e#))s%(_#a#c-f-g%(_%(l*u*))i/k*o/s#t*u*(_.))t%(_#(n-u-)a/(e#l.s#(_/))c*e/(_.i*n#(_.))g%(_*s%(u*)x*(_%))i/(s*)k*o/s*t*u*y#)u%(_#c*en(g*)s#t*)v%(_-a/c*d-e.i*s-t*)w%(_*(d#)c*d*e.f*i*k*s*t*))oA(_.b.(gQlQu7)cA(_7l7p7)d7(t/)f7g%(_7)h%(_7(s/)p7)k/lK(_7nK(_.e.)t7)nK(_7u7)p7(n7(_.))r7(r7(pQ)t7(_.))sA(l7nA(aTeTiToTrTuT))tA(_7nA(s%))v7(l.(_.(iQ))rK)x%z7(n.))p*(_.a%c#(h.i*r*)e/n*(e.)p.r*(e.)t*(a#e.l#)v.w.)q/(l*)r%(_*(i.o.v%)e%(d*)f.(m%s%)h%(a-e.(pQ)o*)m*(a%e.k%)n*o+p.(a%(_.s%(c*l.))e.(mQ)i*(s*(n.))o*)s.(_%)t.(r%)u.(k%m%r%t%)v%(a.o.u.)w.(l%))s-(_*(l.o.)a%b*c*(e.t-)d-(a*(_*(b-g-r-s-))k*n*o-(_-(b*))r-(_-(e*))t-(_-(a*)a*))e.f*g-(l#t-(o#(i*)))h*(o-t*(_-d#))k*(t-)l-(a/b*e.(l-)i*m*s*t*(a-(i*)c-i#y-))m*(_-c-(_-(h*r*))e.(_*)g-h-(_*)i-j-l-p-t-(e#(_-)r#))n-(c*i/m*o#(n%)t#)oN(s%)p*(e.o#t-(_*(a#)))r*(_-d#e.h-(k*t*)i.o*(a#r-)t*(o-r-))s*(_#(p-s-))t-(_#(n-)a#e.(c-)m*s*)u-(a/e%(g.)i#(r%)m*t*)v*(_-e.h-o.)w*(e.)x*(m-))t*(a%b*(_#(_*)a#e.(a#i#)o#r-s#(_*))c#(a-(_Q)e.(i-)i.(_*)r*)d#(c*e.i*t*)e/(y#)g#(i*(n.))h*(a/e.(c#)i.)k*(a/e.)l#(_*c*e*(e/o.)h*s*t*z*)m*(a#e.(i#rQ)i#(_*)o#y#)n#(c*e.(e-i#)i*(u#(n.o*))r.t*)oNp*(a#(s*)e.)r#(c*e.(c*(rQ))h*i*(a#(o*)e#o#w.)s*(e#)t*u-(_*)z*)s*(_-(_*)a#e.(i#o#)o-y#)t#(a.c*e.(sQ)i*(n-)l.)u%(i*o/(s%)t*y#(t-))v#(a-(_.)e.)w*(h-(_-(_*e*))z-)x-z/)u7(g%l%(m7))v-(_.a%b*c*d-(eQ)e/f.g*h.(a/e.(s*))l*n#p*r.(e.(_*)i*)t-(a#(p-)i*o*)u*v.(i*)w.)w.y%z.(b*e/f*h*(e.)l.(a-(_*a#)z*)n.(a#)p/r.(z*)u*w*))jF(_t(aTe%)uF(_F(a%)i%))kB(k%n%(aBcBrB(o%)))l>(e>(bM(_M(b>)a>e>m>(uM)n>r>sM(_>b>)t>y>)c>(_MdMsM)dM(r>sM(nM(s>))y>)f>(_MdM(_>)sM(_>l>))gM(a>c>n>r>y>)kM(i>r>t>y>)p>(_MbMdM(_>)sM(l>))tM(g>r>(sM)sM(h>n>)t>(bM)y>))i>(b>(n>(aMmM))g>(nM))k>(a5(a>)o%)l%(a%(_5(d%)b5e%(c5t5w5)m5p5s5w5)i%(e%(_>)i%(_>h%(p>))u>(s%)))m>(a%(a>o>))u>(l>(m%(a>)s%)))mX(_X(pisj)eX(mX(n%(iXo%(cX))))gim%(o%(e%(cX(m%nX(_%(tX))r%))o%(c%(nX(n%)))))oX(mX(nX(o%)))sX(sj))nJ(_J(m%)cJ(aJ(_@a@(pJ)k@t@u@)iJ(_@t@)uJ(t@)y@)g-(aJ(_%a@b%d%eJ(_J(r@)b%)h%l@o@(h%)r@s%u@)eJ(_%l@t%)i-(a@d*eJ(f@rJ(r*)w*)i*l-(_@j@r@s@(y-))m*o@rJu@yJ)o%(a@eJ(l%m@r%)o@rJ(cJ(e@)))u%(a@eJiJl@r@))iJ(nJ(_%c-g-))k@(u@(nJ))n%(hJi*o%(oJ)yJ)q@(eJiJ(uJ(l@))uJ)x@)o#(_=(aHj1o6)a1(b5(_1s1t1)h1(n=r5)i=k=r1(d1(b5)r5)s1(r5))b+(_#(e=i=v+)c+(a1r1s#)h1(b+)k1l+(a1e1o1)m1(s+)n1(_+b+s+)o6r+(a+(c#)e1o1(r+))t1(i#o#))c+(_+(c#(_#(u+(_+(r#))))e1)c+(o1)f1(a#)i#(h=)l+(a1(l#)o1u1)n+(e#h#)o6p+(h#r#)r+(a#e#(g1p#(s+))h1(b=)l=r1u=(t#))s1(k+)t+(o=r#)v#(a#(_1(t=))))d+(_1(d+)c1(d+)eH(o#)h#(e1g+)i#j1k1l1(g+r#)m+(a#o1)oD(_D(f6l4)l6(l4wD)sD(l4))r#(_+d+e1g+)s1(o5)y1)e1(c=(x1)h6(_1(s6)b%n#)n=o6r=s=)f5(_5(_4f5(_5(e#(_#(r5)))))o6r#(a=i+(p+(l1))t5))g#(_1b+(e1)d5f+g1(u5)h+(e#)i+j+l#(_+(ac)a1g5i#(_+(s#)o#(a1c+))n1o1s5u5)o6(l%)p1r#(_+l=r1(p1(e#))u1)v1y1)h1(a=b=c=(o#)j+(a1)o6)i%(d6e+g1o6r%(c1s+)v%(rG))k1(oD(iD(b%r%)k%m%sD(b%)))l1(_1(l+y=)b1(e=i+(m#(c+))l5)c#(b1d1e1o4(_4(m#n+s#)e+n+)t1u+)d+(e1(a#)i#)e+f1(l+)g1(f+l+o#)h1(_ca+e1(m5s=)i+(t%)l+o+)i#(o+)l+m1(i+l+o5)n#(_5a1o+(o#))o6p+(a1d1e1i#(_#(s+))k1)r1(_#(t1)i#(f+)o+(p#))s+(a#(_=)d1e1i#(_+(c#))o1u#)t1(_#e+(s1)o+)v+(cSe#k1o#t1u#(_+))wD)m#(_1(i=n+)b+c#(_+a1e4(l#)f4i4(_+(n4))m#(_#(o+)c+n+)p#(_#(e#(_#(n+))l#(_#(i+))r+)c+(a4)n+)r+)d#(a=i+)h1(_+i+p+)l1(b4(_S)e+o#)m+(e1(r+)i#)n+(e1(e+o#)o#y#)o6p+r+(a=(a1)e1o#(h1))s#(e#(_4)m4n+)t#(b6i+m+p+)v+wD(e*)z+)n#(_+(cSefi4l5)b+(_#a#e1s#u1)c#(e1i1j+k+l+n#(_+(e#(_#(l+r+))))q+s#(_#(c+t+(_+(r#)))b+n+)t#(_#(a#(_#(c+))r+(_+(i#o#)))))d#(a+(_1(l+))e4(n#(s=))g5i1k+n+o1u1)f+g#(e5n+zS)h+(e1(_4(s+))g5i1k5y#)j1(_+)l5(_#(y+)a1d+e1(o9)i1(o#(a1u1))s#(y+)y#)m#(a+e1(_4m#)g+(a4)i1(_+)k4s#(_+)t+(_+(h4))u+y1)n#(c+e4vSy+)o6p+(e1(x=)g4y1)r#(c+d+e1g5i+(a1)k+n+t4z+)s#(g5y1)t#(e1(t#)g4i1(a+s+(a1))n4)w4(g5)y#(d+ef(a#)g5)z1(t+))o%(b%(kD(e%h%k%r%t%y%)rD)c%(r=)g%(f6g6)m%(rD)r%(k%(_D)))p+(_+(e+(_+(n1))i1(_1(n#))p#)c+(a1e1)d+(e1h=)e%(e1o#)g1h+(a=e1i1)i1(a=e#)l#(e1(c#e#(_1))p+)o6(e6(c+(d6)))r+(e#(_1g1p+(l#))h#(p+)o#r1y#)s#z#)r5(b5(_%a%h%i%(_5)n5(b%)o%r+s%)c5(a%(_5)r%(_%(e%(_%(s5))i5)))d5(_%(a5))f5(b%d%(_5)g%t5(f%m%))g5(_%i%(e5)o%)h5(i5(t%(t5))o%(_5))i%(i5)l5(_%s%)m5(_%a%(a5)o%r5(e%o+)y%)n5(_%a%(_5)e5(a%o%)s%)p5(a%t5(p5(u%)))r%(a5)s%(b5c5d5e5(n%)r+t5)t%(c5(o%)e5i5(o%(o5))m5pcr5t5y5(c%))u%v%(c5t5)w%(e5n5)x%y%(k5))s1(_+(a=)b+(c5)c5(_=m+y=)d1(_=s5)f+g=(p+s+)h1(l#p+)l1(e1(_6c1(t+))h+o+s+(_5g5)t5)m1(_=e1(o=)o#p#q#)n1(_=a#t+)o6p1(e1(r#)i#(e+m1(t#))s+(_+(e#)e#)t1(_1(h+p=u+)a+m5))r1(c#e1(p+)l+p+(t#)s5(g1)t+(f5)u=)t=(s5)v5w%)t+(_+(h4)b+(_#(o+)a#e#o1)d1(t+)e=g+(i1s#)h+(e=o1)i#(i+)k1l+(_+(i#r#)h1(c5(e1))i#(_1)y5)m1(_#h4(m#)t+)n1(_+(nS)c+h4i1(p#)t+)o6(_6(fD)bDpDwD)p+(a#e#i1)r1(e#(p#(i1s1)w1)h5(b4o#)i+(_1)r=s#t+)s1(t5)t1(y#)u1v1y1)u%(c%(r5(_5(a%i%)n%s%))f%(r5)h%(e#g5)m%(l1r%(_5))p%(r5)r%(g%(b5o=w5))s%(l1r5))v1(c4g4h4i=l4(a1)m6n#(e+i+)o6r6(e6(_1d1g1t#)i#o#))w%(_1(l%)b1(e%)d%(_=(a1)e=s=(a1))l1(_=(e1f1g1p%)a=e1(f%(d1)l=)i1(l=)s=(f1))m1n1(l+)r1(_=(b%c1g1h1)d%i1(r=)l%(_1)n%(g1h1)s=(b%c1))s1t%(_1a#(s1)))x+y%z1(_+(a=)o6))pk(h%p%sk(_%))qBr2(_3(a2(_2(g3i3l3s3v3))e3(_3(e2o2))i2o3(_3(_2f2o2))psr2u3(_3(a2c9e9l9o3(_3(f2j2p2t2y2)))))a2(a2(s2(h3)t3(m2)u3)e3(_2(t3)i2l3(b9g2)p2s2)i2(f3l2(m3)t3(p3(e2)))o3(_2c2g2h2l2(p3t3)n2(m3n3))r2(i3l9n3(a3(t2)e2(e3))r3)u2(g9l3t3))b2(e3(_9i9(d3)s9)u9)c2(a2(h2(e9))e3(_9e3(i2o9)h9(t3)i9(x3)y9)i9u9(e2))d2(a2(_2(d3e9k3l3p3t3w3z3)s3(c2o2u2y2))e3(_9i9)i9(e2o2r2)o2(_3(c2h2l2w9)s2(w9))u9(a3))e2(a2(e3t3(c2))c2(_3)e3(_2(w9)a2(b3)b2c2d3(e2)f2i2l2m2n3(h2s2)o2s2(d3v3)w2)i3(_2(f3s3t3)d3(a2)e2m2n2r2s3(a2)w2)o2(d3(o2)x3)r2(c3d9(a2)n2(u9(d3))s2(a3e3))t2(_3(r2)s2(e3))u3(a2d3(c2s2)e2k2l2n2))f3(a2i2o2u9)g2(e3(e9(s2)i9(n3)u9)i9(r2)o2(i2(f3))u9(_3(o2)h3))h3(_2a2)i2(a2(s2(_3))e3(_2a2c2(v3)e3(p2)f2k2l2(u3)m2n3(e2)o2s2(t3)t2u2)o2(g3l3t2(g3v3)z3)r2(n2(i9u9)v3)u2(n3(_9c2d2l2)s9(j2)))j9(a2)k2(e9i9o9(n2y2)u9)l2(a2(y2(l3))e3(e3(e2))i9(i9(a2)o2y2)o9(a2e2y2)u9)m2(e9(a3(g9(i3)h9m9)e3i9(d3p3v3)o3(d9l2s9))i9(a9(a2))u9(i3))n2(a2(_2(e9)e2(e9)i2(e9))e3(_3(c9f9)a3(t9(t3))h9i9(v3))u9y9)o2(a2(i3l2(p3)o3u3)e2(c3n3(h2)r3u3(r2))o3(_2n2t2u3(h9))r2(b3s3u3w2(u9)))p2(e3(e9r3(t9(i3o3)))u9(a3r3))r%(a%(e%(u2)i%(h2)))s3(a2(_2(d3g3i3l3)e2(e9))e3(_3(e2)e9(d3t3v9(e3))i9(p3(a9))o3(p9))i2(c9t9(a2))o3(_3(o2)a2c2e2(w9)h9(s3)i2o2t2y2)u9(_3(a2e9)e9(o2(l3))u3(_9)))t2(a2(h2(e9))e3(a3(b9c9)e9i9(b3t3v9(s3))r9)i9(a3)o2(_2(f3)a2(f3)h2(w9)u2(p3(g2)))u9)u2(e2(s3)r3(l2))v9(a2e9(a3(s9(t3(n9)))e9(p3t3)i9(p3t3))o2u3(e3(c9)))w3(a2i2o2)y2(e3(b2l2o2t2)o2(_2(m3s3t2(_2(c3))v3))r2(_2(u9)i9(a2))))s8(_:('8_qa:(_:(b8c8g8l8(_8(l:))s8))c8e:(_:(f8k8p8t8u:(_:(q8))))f8h8(_8(g:o:))i8(_8(_:a%k:o%))k8p8s8t8u8)a8(a8(n:)i8(a:b:(d8)l:n:s:t:)o8(i:l:r:)u:(d8g8))c8(_8(h8(_8(a%i%m%n%r%u%w%)))n8(i%)r%t%w:)d:(i8t8)e8(b8(r:)e:(a8e8l8s8t8)i:(x8)o:(_:(d8o8t8)c8f8l8n8(r:)p8x8)s8(s8(o:(_8)))u8(_8(a:f:m:r:)a:d:r:s8(a:f:m:)u:)w:)h%(s8)i8(a8(a%o%)e:(a%c8e8o%s8(r:)v8z8)i:(_8n:(d8m8)o%s8v8)l8(o%)m:n8(o%t8(a:))o:(_8o%s8v8)r8(a%o%)s8(a%(a8)o%)u:(o%v8)y:(a%d8s8t8))m8(a:e:i:(a8(r:)e8i8)o:y:)o8(a:(n:(m8))b8(r:)e8(l:(d8)n8(r:)r:)i8(n8(o:r:(_8(p:)))r:(d8))s8(l:))p8(w:)r8(i8(a:)w:)s%u8(a%(ars8)e:(iT)i8(aT)n8(rA(i8(eA)))o%sA(a8m8s8))v8(n:)z%)t<(c%(h<i%(a<o<)r<s<)e<(f<(n%)s<(n<(a%i<(e%i%))))g<(r%)h%(h<o%(o<))i<(a%(_<b<c<f<g<l<m<n<r<s<t<v<z<)c<(o%)e<(a%o%)i<(a%o%)n<(a%o%)o<(aAo%)p<(a%o%)r<(a%o%)s<(a?o?)u<(o%))l<(s%(y<))t%(o%(l<o%(b<)))u<(a%(a?e?i<l?m<r%(m?s<(a%))s<t?)c%(a?m<s<)i<(a?e?r%)l%n%(a?c<i<m<s<)p%(o?)r?(r%)u<(a?r%)x%)vo)u4(_6(a%)aG(cOdG(lR)gG(r%(aG))lV(bO)nV(n6)pVtRxR)b4(a5cCj6kCo4(tH)r4(e6i6l6)s#(b4s4(_4(c#i#))t4w4)x6)c4(a5(r#)d4(a#e6i6)eCg6l6(k4rRt4)n6(k4)oH(hH(t4))r4(e6i6)s4(c#))d6(a5b4c4d4h4j4(a6i#(_6(cR)))m4oHp4r6(d4g4)s4(a6)t6(y4))e%(_GaHbGcCd6(tR)eCfChCl6mVnVpGqG(_%r%(_G)sG(i%)t%(nG)u%z%)r6s6tR(s6)vCzG)f4(_Ca%nO(f4)o#)g4(a5(e%h5(l%(t5)))eVfCh4(eChC)o%(a6eHh%(t4)l4)s#(aD)y6)iG(b%c#dRg%(rGsG(s%))h6j6l6mYn6(nO)oR(l6)r6s6t6)j6k6(_VpC)l4(a5bD(aOb4eOg#iVk4)cO(eCiC(sO)l4m4p4t4(a#i#(u4)))d4(a#eRu#y6)eCf#(fgl#(_D))gO(f4l4p4)i6j6l6(l4)m4(aOeC(aO)uO)o%(eRi6)pO(lDs4v4)r6s4(a#e#)t#(i6l4))m4(a5c4(c#eOs#uC)e#(a6)fC(b4)g4(eO)h4(aC(c6)eCiVoC(tg))i#l4(_#e6(oV)i6n#)n4(_#e6(oO))r4(_#e#o6)s6(_#m4(n#)p4)t4(_#e6o6u6)uVz6)n4(_#(a4c#(_#(o4(_4(m#v#))))d4(_4(o#r#u#))e4(_4(a#))iC(_C(m4n4qV)))a5(t5(_%))e6j4(i6)l4(a6t#(b4))mC(c4d#k#s4)oH(g4(lHrH)tH(cH(r4)))r4(e6(bR))t6(a#g4n4t4))oG(b6k6nVs6)p4(_4(d#g#h#)a5cO(_4b4c4e6)d6(_4)l6o6(l4)r4(_#eRl6t4(k#)u6)s6(_4p#r#)t6(_4p4))qRr%(_%(iK)a5b%(eYi&y&)c%(aK(_Y)eY(iK)iY)e%(oD(_Y))f%(iY)gKl%(eD(iK)iD)m%(aD(_Y))o%(_%(_HhHtD)i%(tD)s%(_mhHtD))p%(eYiY)r6s%(aD(aT)eT(_DnDsD)yT)t?(b%d%g%k%m%n%p%r%t%)xTyDzT(iD))s#(_C(_4h4)a5(e5(c%hH)sH)b4(_#eChDi*(aC))c4(_#aOeC(o#)hDiC)d4(_#)fC(_#s4)g4(_#)h4(i6)j4l6(_#h4t4(l#))m4(_#eCiC)o#(aHeHiH(c4m#)sRtH(c6))pD(_#)r4(_#aRe6i6o6)s#(a6c4eCh6i6s4))tH(_C(oVt4)a5(i5(eC))b4(cDeViCoO)cC(_4l4s4t4)d6(c4)e6(eR(n6)s%)fCg4h4(e6)i6j4l6(c4t4z4)mC(t4)n4(e#rR)pC(_DaOn4sDt4)r6(c4l4)s4(u6)t6(t4))u%v6(a5dR)x4(a%o6)y%z4(r6s6))vd(_d(tbub)dbpb)wG(_%(a5e6)aG(eG(rG(t6))oH(vGw%yG))b%(a5e6)c6dH(a5e6)eG(a5e6oH(_%d%n%rH(lH(_%(fH))m%r%)s%)sG(r%(_G)))f%(a5e6)g%hG(_G(o%(_%(aGoGpG))))iG(a5e6(lGtG)o%)j%k5l%(a5e6o%(_H(b%)sH))m%(a5e6)nH(a5oH(eH(_%e%)u%))p6(o%)r%s%(a5e6)t%(a5e6)yG(a5e6o%))x](aa(_:a]i])e](_:e](ma))hai](_Ae](lasa(s])ta(l]))nl(e:))ul(_:u;))y7(_7(a0f.(_.(f7))oNu.)aK(a.(l0mK)b/oN(mK)r.)b0(c.d7e/h.n7oNr7)c.(a0e7oNp7)d.(a0oNs*)eK(a0b.d.e.(d0)hQl.m.oNr.)f0(oN)g*(a0b.d7h.)h0i.(_Ka0b7e0oNr7t7)k.l.(a0b#c*d*oNr#s*)m*(a0d7e7h.(n*)n*(o#(a7))oNr7z.)n*(a0d.e0(o%)l*(_-)oNr-)oK(a0l.r7(u.))p.(a0g*l*r*)r.(a0b%oNs*)s0(b7(t.)c*d-e7(e.)h*k.l#(m*s*)m*(_7e.)oNr*s*t7u.)t*(a0n7r7)uKw7(a0)x*z.)z:(_:(t8)e:(c%t8(l:))g8k8l#(_:)p8s%z%(a%(l:)e:u%(l:)))`,
+  ODD = `'cause:cEq a:E aaron:NiEf able:R4Ed above:E4Fn absolute:D4jEd3l absolutely:D4jEd3ldU academy:EcD6EeU accent:EcjNfl actress:DcliEj actual:Dc5EoEd actually:Dc53EdU ad:D6 adam:D6Ee admiral:D6eOEd advantage:C6nDflSb advice:C6nLj afford:E8Hi6 afraid:E8iR6 africa:D8iEcA ago:E9X agreement:E9iVeEfl alan:DdEf alcohol:DdcEaBd alert:EdPl alex:DdEcj alexander:DdE9qDf6O ali:BdU alibi:DdE4L alice:DdEj alive:EdLn allow:EdJ allowed:EdJ6 almost:HdeXjl already:GdiN6U also:HdjW although:Hd7X ambassador:Ce4DjE6O amen:QeNf amy:ReU ancient:Rf5Efl and:Ef6 angel:RfbEd angeles:DfbEdSj angels:RfbEdq anger:Dg9O anniversary:DfEnPjOU anybody:NfU4E6U anyone:NfUoFf anything:NfUmTg apple:DhEd apply:EhdL appropriate:EhiXhiUEl area:NiUE areas:NiUEq argue:Bi9p2 arguing:Bi9p2Sg artist:BilEjl ashamed:EkRe6 aside:EjL6 ass:Dj asshole:DjaWd assure:Ek1i ate:Rl attitude:DlEl36 attorney:ElPfU audience:B6UEfj august:B9Ejl authorities:EmHiElUq authority:EmHiElU average:DnOSb aw:H award:EoHi6 awesome:BjEe awful:B8Ed awfully:B8dU awkward:BcoO6 aye:L b:4V banging:4DgSg barbara:4Bi4OE batman:4DleDf be:4V beard:4Ti6 beauty:4p3lU became:4ScRe because:4ScHq bed:4N6 been:4Tf beg:4N9 began:4S9Df behalf:4SaD8 ben:4Nf beneath:4SfVm beside:4SjL6 besides:4SjL6q beyond:4SBf6 biggest:4T9Ejl bishop:4TkEh bitches:4T5Sq blah:4dB bleeding:4dV6Sg blew:4d3 bloody:4dF6U blow:4dX blown:4dXf book:41c bored:4Hi6 both:4Xm bottle:4BlEd bottles:4BlEdq bottom:4BlEe bought:4Bl bow:4J bravo:4iBnW break:4iRc breakfast:4iNc8Ejl breaking:4iRcSg breaks:4iRcj breath:4iNm brian:4iLEf brilliant:4iTdpEfl bring:4iTg britain:4iTlEf bus:4Fj busy:4TqU by:4L c:jV cabin:cD4Ef california:cDdE8HifpE calling:cHdSg came:cRe camera:cDeOE cameras:cDeOEq canada:cDfE6E cancel:cDfjEd captain:cDhlEf cares:cNiq carlos:cBidWj carol:cDiEd carrie:cNiU cases:cRjEq catherine:cDmOEf caught:cBl causing:cBqSg cave:cRn centuries:jNf5OUq century:jNf5OU certain:jPlEf certainly:jPlEfdU champagne:kCehRf chaos:cRAj character:cNiSclO characters:cDiEclOq charity:5NiSlU charlotte:kBidEl chasing:5RjSg cheated:5VlE6 chicago:kEcB9X chinese:5KfVq chloe:cdXU chocolate:5HcdEl choice:5Zj choices:5ZjEq choose:53q chose:5Xq chosen:5XqEf chris:ciTj christ:ciLjl christmas:ciTjeEj cia:jVLR circumstances:jPcEejlDfjEq citizen:jTlEqEf citizens:jTlEqEfq city:jTlU close:cdXj closer:cdXjO closet:cdBqEl clothes:cdX7q clown:cdJf codec:cX6Mc coffee:cB8U coincidence:cWTfjS6Efj colleague:cBdU9 college:cBdSb colonel:cPfEd comedy:cBeE6U comment:cBeMfl companies:cFehEfVq company:cFehEfV competition:cBehElTkEf complex:cBehdMcj complicated:cBehdEcRlE6 comrade:cBeiD6 concentrate:cBfjEfliRl concert:cBfjOl conference:cBf8OEfj confidence:cBf8E6Efj confident:cBf8E6Efl conscience:cBfkEfj consequences:cBfjEcoNfjEq contest:cBflMjl conversation:cBfnOjRkEf conversations:cBfnOjRkEfq cooper:c3hO cos:cHj cost:cBjl costs:cBjlj costume:cAjl3e coughing:cB8Sg could:c16 couldn't:c16Efl courage:cPEb court:cHil cow:cJ created:ciURlE6 creepy:ciVhU cried:ciL6 cries:ciLq cry:ciL crying:ciLSg cure:cp1i custody:cFjlE6U d:6V da:6B daisy:6RqU damned:6De6 dan:6Df davis:6RnEj de:6V decent:6VjEfl definitely:6N8EfEldU demon:6VeEf deny:6SfL deputy:6NhpElU derek:6NiSc desert:6NqOl desperate:6NjhiSl device:6SnLj didn't:6T6Efl die:6L died:6L6 dies:6Lq differently:6T8iEfldU disease:6SqVq dishes:6TkEq dna:6VNfR do:63 does:6Fq doesn't:6FqEfl dogs:6B9q don:6Bf don't:6Xfl doug:6F9 dozen:6FqEf dr:6iLn drama:6iBeE driven:6iTnEf driving:6iLnSg dry:6iL dude:636 during:61iSg e:V ear:Vi earl:Pd earlier:PdUO early:PdU ease:Vq easier:VqUO easily:VqEdU easy:VqU effort:N8Ol eh:N elena:NdEfA elephant:NdE8Efl elizabeth:SdTqE4Em embarrassed:Se4NiEjl embarrassing:Se4NiEjSg emily:NeSdU empire:NehKO end:Nf6 ended:Nf6E6 england:Tg9dEf6 enough:SfF8 entrance:NfliEfj environment:SfnLiEfeEfl equal:VcoEd er:O escape:SjcRh escaped:SjcRhl especially:EjhNkdU ethan:VmEf eva:RnE eve:Vn even:VnSf eventually:SnNf5EoEdU everyday:NniU6R everything:NniUmTg everywhere:NniUoNi ex:Ncj excellent:NcjEdEfl excited:ScjLlE6 existence:M9qTjlEfj expected:ScjhNclE6 expert:NcjhOl explanation:NcjhdEfRkEf extraordinary:NcjliEHi6EfNiU f:N8 fabulous:8D4pEdEj facility:8EjTdSlU facing:8RjSg fallen:8BdEf falling:8BdSg families:8DeEdUq family:8DeEdU famous:8ReEj farewell:8NioNd favorite:8RnOSl favourite:8RnOSl fbi:N84VL fed:8N6 feeding:8V6Sg fellas:8NdEj financial:8EfDfkEd finger:8Tg9O fingers:8Tg9Oq flac:8dDc flesh:8dNk florida:8dHiE6E fly:8dL footage:81lSb footsteps:81ljlNhj forces:8HijSq foreign:8HiEf forever:8ONnO forget:8O9Nl forgot:8O9Bl forgotten:8O9BlEf fort:8Hil fortune:8Hi5Ef fought:8Hl fourth:8Him francis:8iDfjEj fred:8iN6 friday:8iL6U from:8iFe funeral:8p3fOEd furniture:8PfS5O g:bV garage:9OBr gary:9NiU gene:bVf genius:bVfpEj gentlemen:bNflEdeSf giant:bLEfl gimme:9TeU go:9X goin:9Zf gosh:9Bk government:9FnOeEfl grandma:9iDf6eA grandpa:9iDf6hB grant:9iDfl granted:9iDflE6 great:9iRl greek:9iVc grey:9iR growling:9iXdSg grown:9iXf guitar:9SlBi h:R5 ha:aB half:aD8 hall:aHd han:aBf handsome:aDfjEe hanging:aDgSg harold:aNiEd6 hasn't:aDqEfl hated:aRlE6 have:aDn haven't:aDnEfl having:aDnSg he:aV he'd:aV6 he's:aVq headache:aN6Rc headed:aN6E6 hear:aVi hearing:aViSg heavily:aNnEdU heh:aN helicopter:aNdScBhlO hello:aEdX her:aP here:aVi hero:aTiW heroes:aTiWq herself:aOjNd8 hey:aR hi:aL hid:aT6 hidden:aT6Ef himself:aSejNd8 hire:aLO his:aTq history:aTjlOU honest:BfEjl honestly:BfEjldU horses:aHijEq hostage:aBjlSb houses:aJjEq how:aJ humanity:ap2eDfSlU hundred:aFf6iE6 hundreds:aFf6iE6q husband:aFq4Ef6 i'd:L6 i'll:Ld i'm:Le i've:Ln id:T6 identity:K6NflSlV illegal:TdV9Ed immediately:TeV6VEldU individual:Tf6EnTbEoEd information:Tf8OeRkEf insurance:Tfk1iEfj intention:TflNf5Ef interesting:TfliEjlSg international:TflOfDkEfEd into:Tfl2 invented:TfnNflE6 invited:TfnLlE6 iron:LOf island:LdEf6 isn't:TqEfl it's:Tlj jacob:bRcE4 jam:bDe jane:bRf japan:bEhDf japanese:bDhEfVq jason:bRjEf jeremy:bNiEeV jesse:bNjU jesus:bVqEj johnny:bBfU jonathan:bBfEmEf joseph:bXjE8 josh:bBk judges:bFbSq judy:b36U july:b3dL june:b3f jury:b1iU katie:cRlU keep:cVh keeping:cVhSg keeps:cVhj ken:cNf key:cV keys:cVq kidding:cT6Sg kinda:cTf6E king:cTg knife:fL8 knowledge:fBdEb known:fXf kong:cHg l:Nd la:dB ladies:dR6Uq landed:dDf6E6 larry:dNiU latin:dDlEf laugh:dD8 laughs:dD8j laughter:dD8lO le:dE lead:dN6 led:dN6 let's:dNlj lets:dNlj liar:dLO lie:dL lies:dLq lieutenant:d2lNfEfl lifetime:dL8lLe limit:dTeEl liquor:dTcO listen:dTjEf live:dLn liz:dTq ln:dRf lois:dXEj london:dFf6Ef longer:dHg9O los:dXj losing:d3qSg louise:d2Vq lousy:dJqU low:dX ls:NdNj m:Ne ma:eB mac:eDc machine:eEkVf machines:eEkVfq madam:eD6Ee made:eR6 magazine:eD9EqVf magnificent:eC9fT8EjEfl majesty:eDbEjlU major:eRbO malcolm:eDdcEe man:eDf many:eNfU margaret:eBi9OSl maria:eOVE marie:eOV marshall:eBikEd mate:eRl maybe:eR4U me:eV meant:eNfl medicine:eN6EjEf meet:eVl meeting:eVlSg memories:eNeOUq merely:eTidU mexico:eNcjEcX miami:eKDeU michael:eLcEd minor:eLfO miracle:eTiEcEd mistress:eTjliEj monday:eFf6U monsieur:eEjpP mood:e36 moral:eHiEd moron:eHiBf mountain:eJflEf mountains:eJflEfq mr:eTjlO mrs:eTjSq muscle:eFjEd museum:ep2qVEe my:eL n:Nf na:fB nah:fB naked:fRcE6 narrator:fNiQlO nasty:fDjlU nathan:fRmEf nation:fRkEf nature:fR5O navy:fRnU nearby:fTi4L need:fV6 needed:fV6E6 needs:fV6q negative:fN9ElSn next:fNcjl no:fX nobody:fX4B6V nonsense:fBfjMfj nope:fXh nor:fHi nothin:fBmSf now:fJ nuclear:f3cdUO o:X obey:W4R object:B4bMcl of:En office:H8Sj official:E8TkEd officially:E8TkEdU ok:XcR oliver:BdEnO once:oFfj only:XfdU onto:Bfl2 opens:XhEfq opportunity:BhOl3fElU opposite:BhEqEl opus:XhEj original:OTbEfEd oscar:HjcO ought:Hl outta:3lE owen:XEf own:Xf owns:Xfq oxygen:BcjEbEf p:hV pa:hB pal:hDd papa:hBhF paradise:hNiE6Lj paris:hNiSj particular:hOlTcpEdO patrick:hDliSc patrol:hEliXd pen:hNf perfectly:hP8EcldU personal:hPjSfEd personality:hPjEfDdSlU pet:hNl philip:8TdEh pie:hL pizza:hVljE plan:hdDf planet:hdDfEl playlist:hdRdTjl please:hdVq pleased:hdVq6 plus:hdFj policy:hBdEjU political:hEdTlEcEd politics:hBdElTcj poor:h3i pope:hXh pork:hHic positive:hBqElSn prayer:hiNi precious:hiNkEj precisely:hiSjLjdU prefer:hiE8P present:hiNqEfl presents:hiNqEflj president:hiNqE6Nfl pressure:hiNkO princess:hiTfjMj private:hiLnEl probably:hiB4E4dV product:hiB6Ecl profit:hiB8El progress:hiB9iNj project:hiBbMcl promise:hiBeEj promised:hiBeEjl promises:hiBeEjEq pure:hp1i purpose:hPhEj queen:coVf quit:coTl quite:coLl r:Bi radio:iR6UX ralph:iDd8 raw:iB re:iR really:iTdU rebecca:iE4NcE regret:iE9iNl relationship:iUdRkEfkTh relationships:iUdRkEfkThj relatives:iNdElSnq remote:iSeXl replace:iVhdRj report:iUhHil reported:iVhHilS6 reputation:iNhpElRkEf resources:iVjGijSq responsibility:iUjhBfjE4TdElU responsible:iUjhBfjE4Ed restaurant:iNjlOBfl revenge:iUnNfb reverend:iNnOEf6 reward:iSoHi6 richard:iT5O6 ridiculous:iS6TcpEdEj riding:iL6Sg ring:iTg rings:iTgq rita:iVlE robert:iB4Ol robin:iB4Ef roger:iBbO ron:iBf ross:iBj rough:iF8 route:i3l routine:i2lVf ruined:i3Ef6 russell:iFjEd russia:iFkE sacred:jRciE6 sacrifice:jDciE8Lj safely:jR8dU safety:jR8lU salad:jDdE6 salary:jDdOU same:jRe san:jDf satisfied:jDlEj8L6 saturday:jDlO6U says:jNq schedule:jcNb0d scientific:jLEflT8Sc screeching:jciV5Sg sea:jV sean:kHf secretary:jNciElNiU secure:jScp1i see:jV seen:jVf sees:jVq sensitive:jNfjElSn sergeant:jBibEfl series:jTiUq several:jNniEd shall:kDd sharing:kNiSg she:kV she'd:kV6 she's:kVq shed:kN6 shh:k should:k16 shoulder:kXd6O shoulders:kXd6Oq shouldn't:k16Efl show:kX showed:kX6 showing:kXSg shown:kXf shows:kXq shy:kL signal:jT9fEd signature:jT9fE5O simon:jLeEf sin:jTf since:jTfj sing:jTg singer:jTgO sins:jTfq sir:jP sky:jcL slow:jdX slut:jdFl smaller:jeHdO smiling:jeLdSg smooth:je37 so:jX society:jEjLElU soft:jB8l soldier:jXdbO soldiers:jXdbOq someday:jFe6R somehow:jFeaJ someone:jFeoFf something:jFemSg sometimes:jEelLeq son:jFf sophie:jX8U southern:jF7Of species:jhVkUq specific:jhEjT8Sc speed:jhV6 spy:jhL st:jliVl steak:jlRc stephen:jlVnEf stomach:jlFeEc strength:jliNgcm stronger:jliHgO stubborn:jlF4Of studied:jlF6U6 studies:jlF6Uq studying:jlF6USg subtitles:jF4lLlEdq sugar:k19O supply:jEhdL sure:k1i surely:k1idU surveillance:jOnRdEfj sweetheart:joVlaBil sword:jHi6 symbol:jTe4Ed synth:jTfm t:lV talent:lDdEfl talented:lDdEflS6 talkin:lBcEf tall:lHd target:lBi9El tea:lV technically:lNcfScEdU ted:lN6 teddy:lN6U temperature:lNehiE5O ten:lNf terrific:lOT8Sc territory:lNiSlHiU terrorist:lNiOSjl texas:lNcjEj than:7Df that:7Dl that's:7Dlj the:7E theater:mVElO then:7Nf theory:mTiU there's:7Niq therefore:7Ni8Hi these:7Vq they:7R they'd:7R6 they're:7Ni thing:mTg things:mTgq thirty:mP6V this:7Tj thomas:lBeEj those:7Xq thou:7J though:7X through:mi3 throughout:mi2Jl thrown:miXf thus:7Fj thy:7L tie:lL tied:lL6 tiger:lL9O tim:lTe timing:lLeSg tiny:lLfU tits:lTlj to:lE today:lE6R tokyo:lXcUX tom:lBe tomorrow:lEeBiX tongue:lFg tonight:lEfLl tony:lXfU tough:lF8 toward:lEoHi6 towards:lEoHi6q tragedy:liDbE6U trial:liLEd tries:liLq try:liL trying:liLSg tube:l34 tuesday:l3q6U twice:loLj two:l3 typical:lThEcEd u:p3 ugh:F9 unable:EfR4Ed uncle:FgcEd unknown:EffXf unless:EfdNj unusual:Efp3r3Ed upon:EhBf upset:EhjNl upstairs:EhjlNiq useless:p3jdEj uses:p3jEq usual:p3rEoEd usually:p3rEoEdU value:nDdp2 van:nDf ve:nV vegas:nR9Ej very:nNiU victims:nTclEeq village:nTdEb virginia:nObTfpE von:nHf wanted:oHflS6 ward:oHi6 wasn't:oBqEfl we:oV we'd:oV6 we'll:oVd we're:oVi we've:oVn weapon:oNhEf weapons:oNhEfq wednesday:oNfq6U weird:oTi6 what's:oFlj whatever:oFlNnO whenever:oMfNnO wherever:oMiNnO which:oT5 whispering:oTjhOSg who:a3 who's:a3q whoa:oX whoever:a2NnO whom:a3e whose:a3q why:oL wicked:oTcE6 wind:oLf6 wire:oLO with:oT7 won't:oXfl worried:oPU6 worries:oPUq worry:oPU worst:oPjl would:o16 wouldn't:o16Efl wounded:o3f6S6 wounds:o3f6q wow:oJ x:Ncj y:oL ya:pB ye:pV yeah:pD yes:pNj yo:pX york:pHic you'd:p36 you'll:p3d you're:p1i you've:p3n younger:pFg9O your:pHi yours:p1iq yourselves:p0ijNdnq youth:p3m zoe:qXU`;
+const SOUNDS = {IY: 'see', IH: 'sit', EH: 'bed', AE: 'cat', AA: 'hot', AH: 'cup', AH0: 'about', AO: 'saw', UH: 'book', UW: 'too', ER: 'her', EY: 'day', AY: 'my', OW: 'go', AW: 'now', OY: 'boy',
+  P: 'pie', B: 'be', T: 'tea', D: 'do', K: 'key', G: 'go', CH: 'chin', JH: 'jam', F: 'fan', V: 'van', TH: 'thin', DH: 'this', S: 'sun', Z: 'zoo', SH: 'she', ZH: 'vision', HH: 'he', M: 'me', N: 'no', NG: 'sing', L: 'let', R: 'red', W: 'we', Y: 'yes'};
+const plain = t => t.replace(/[012']$/, ''), isVowel = t => plain(t) in VOWEL;
+const PHONES = 'AA0 AA1 AE0 AE1 AH0 AH1 AO0 AO1 AW0 AW1 AY0 AY1 EH0 EH1 ER0 ER1 EY0 EY1 IH0 IH1 IY0 IY1 OW0 OW1 OY0 OY1 UH0 UH1 UW0 UW1 B CH D DH F G HH JH K L M N NG P R S SH T TH V W Y Z ZH'.split(' '), PHONE_KEYS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz'];
+const phones = s => s === '-' ? [] : [...s].map(c => PHONES[PHONE_KEYS.indexOf(c)]);
+const DIGITS = 'zero one two three four five six seven eight nine'.split(' ');
+let spelling = null;
+/** Spelling -> sounds: the odd words from a list, the rest by rules learned from CMUdict. */
+function sounds(word) {
+  if (!spelling) {                      // "a" + tree, "b" + tree...  tree = outcome, then maybe (next letter + tree ...)
+    const s = [...RULES], said = OUTCOMES.split(' ').map(phones), tree = {};
+    let i = 0;
+    const node = () => { const n = {say: said[OUTCOME_KEYS.indexOf(s[i++])], next: {}}; if (s[i] === '(') { i++; while (s[i] !== ')') { const k = s[i++]; n.next[k] = node(); } i++; } return n; };
+    while (i < s.length) { const k = s[i++]; tree[k] = node(); }
+    spelling = {tree, odd: new Map(ODD.split(' ').map(x => x.split(':')))};
+  }
+  const w = word.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/’/g, "'");
+  if (/\d/.test(w)) return (w.match(/\d|\D+/g)).flatMap(x => sounds(DIGITS[x] ?? x));
+  if (spelling.odd.has(w)) return phones(spelling.odd.get(w));
+  const pad = `____${w}____`;
+  return [...w].flatMap((c, i) => {
+    let n = spelling.tree[c];
+    for (const d of [1, -1, 2, -2, 3, -3, 4]) { const k = n?.next[pad[i + 4 + d]]; if (!k) break; n = k; }
+    return n?.say ?? [];
+  });
+}
+
+const isTalk = text => /^\s*talk\b/.test(text);
+const TALK = {pitch: [115, 50, 400], speed: [1, .4, 3], size: [1, .6, 1.6], lively: [1, 0, 3], buzz: [2, 0, 6]};
+/** talk pitch 115 …, then words. A word can carry {+3 x1.5 HH AH0 L OW1} or notes {D4 .9s B3 .9s}. */
+function parseTalk(text) {
+  const [, head, body] = /^\s*talk\b([^\n]*)\n?([\s\S]*)$/.exec(text), o = {flac: false}, words = [];
+  for (const k in TALK) o[k] = TALK[k][0];
+  const t = uncomment(' ' + head).match(/\S+/g) ?? [];
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === 'flac' || t[i] === 'opus') o.flac = t[i] === 'flac';
+    else if (Object.hasOwn(TALK, t[i])) { const k = t[i]; o[k] = number(t[++i], k, TALK[k][1], TALK[k][2], false); }
+    else throw Error(`Line 1: I don't know "${t[i]}". Try ${Object.keys(TALK).join(', ')} or flac`);
+  }
+  let at = 0;
+  for (const m of body.matchAll(/([\p{Script=Latin}\p{M}\d][\p{Script=Latin}\p{M}\d'’]*)(?:\{([^{}]*)\})?/gu)) {
+    const w = {gap: body.slice(at, m.index), text: m[1], up: 0, stretch: 1, notes: [], sounds: null};
+    at = m.index + m[0].length;
+    for (const x of m[2]?.match(/\S+/g) ?? []) {
+      if (/^[+-]\d+$/.test(x)) w.up = number(x, 'Pitch change', -36, 36);
+      else if (/^x[\d.]+$/.test(x)) w.stretch = number(x.slice(1), 'Stretch', .1, 20, false);
+      else if (/^[\d.]+s$/.test(x) && w.notes.length) w.notes.at(-1)[1] = number(x.slice(0, -1), 'Note length', .05, 20, false);
+      else if (noteMidi(x) !== null) w.notes.push([noteMidi(x), .4]);
+      else if (plain(x) in SOUNDS) (w.sounds ??= []).push(isVowel(x) && !/\d$/.test(x) ? x + '1' : x);
+      else throw Error(`"${w.text}": "${x}" isn't a note, a length or a sound. Try +3, x1.5, C4, .5s or OW`);
+    }
+    words.push(w);
+  }
+  const tail = body.slice(at);
+  if (/[{}]/.test(tail + words.map(w => w.gap).join(''))) throw Error('Put { } right after a word, like hello{+3}');
+  return {talk: true, o, voices: [words], tail};
+}
+const short = (x, d = 2) => String(+x.toFixed(d)).replace(/^0\./, '.');
+const noted = w => [...(w.up ? [(w.up > 0 ? '+' : '') + w.up] : []), ...(w.stretch !== 1 ? ['x' + short(w.stretch)] : []), ...w.notes.flatMap(([m, s]) => [noteName(m), short(s, 3) + 's']), ...(w.sounds ?? [])].join(' ');
+const writeTalk = p => ['talk', ...(p.o.flac ? ['flac'] : []), ...Object.keys(TALK).flatMap(k => p.o[k] === TALK[k][0] ? [] : [k, short(p.o[k])])].join(' ') + '\n'
+  + p.voices[0].map(w => { const n = noted(w); return w.gap + w.text + (n && `{${n}}`); }).join('') + p.tail;
+
+/** Words -> where the mouth is, every millisecond. */
+function track(o, words, tail) {
+  const toks = [{t: '|', w: -1}], pace = SPEED * o.speed, middle = [500, 1500, 2500];
+  words.forEach((word, w) => {
+    if (w && /[,.;:!?\n()–—]/.test(word.gap)) toks.push({t: '|', w: -1});
+    let k = 0;
+    const said = (word.sounds ?? sounds(word.text)).flatMap(t => ({CH: ["T'", 'SH'], JH: ["D'", 'ZH']})[t] ?? [t]);
+    for (const t of said) toks.push({t, w, k: isVowel(t) ? k++ : Math.max(0, k - 1)});
+  });
+  toks.push({t: '|', w: -1});
+  const base = toks.map(x => plain(x.t)), ringing = i => base.slice(i + 1).find(b => b in VOWEL || b in SONOR), place = b => b ? (VOWEL[b] ?? SONOR[b])[0] : middle;
+  const seg = [];
+  toks.forEach(({t, w, k}, i) => {
+    const b = base[i], last = base[i + 1] === '|', from = seg.length, add = (ms, F, av, bands = [], asp = 0) => seg.push({ms, F, av, bands, asp, t, w, i});
+    if (t === '|') add(130, seg.at(-1)?.F ?? middle, 0);
+    else if (b in VOWEL) {
+      const rows = t === 'AH0' ? [[500, 1400, 2450]] : VOWEL[b].slice(0, -1);
+      const ms = (t === 'AH0' ? 60 : VOWEL[b].at(-1)) * ({1: 1.15, 0: .8}[t.at(-1)] ?? 1) * (last ? 1.35 : 1), av = t.at(-1) === '0' ? .75 : 1;
+      rows.forEach((F, j) => add(ms / rows.length, F, av * (j ? .8 : 1)));
+    } else if (b in SONOR) { const [F, ms, av] = SONOR[b]; add(ms * (last ? 1.3 : 1), F, av); }
+    else if (b === 'HH') add(70, place(ringing(i)), 0, [], .5 * BREATH);
+    else if (b in FRIC) { const [bands, ms, av] = FRIC[b]; add(ms * (toks[i - 1].t.at(-1) === "'" ? .8 : 1), LOCUS[b], av, bands); }
+    else {
+      const spot = STOP[b], voiced = 'BDG'.includes(b), F = [...LOCUS[spot]];
+      if (spot === 'G') F[1] = Math.min(2300, Math.max(1100, place(last ? null : ringing(i))[1] * 1.1 + 150));
+      add((voiced ? 45 : 60) * CLOSURE, F, voiced ? .12 : 0);
+      if (t.at(-1) !== "'") {
+        add(voiced ? 12 : 18, F, voiced ? .3 : 0, BURST[spot].map(([c, wide, a]) => [c || F[1] * 1.05, wide, a]));
+        const next = base[i + 1];
+        if (!voiced && base[i - 1] !== 'S' && (next in VOWEL || next in SONOR)) add(35, F.map((x, j) => (x + place(next)[j]) / 2), 0, [], .4 * BREATH);
+      }
+    }
+    const word = words[w], note = word?.notes[Math.min(k, word.notes.length - 1)];
+    for (const s of seg.slice(from)) { s.ms /= pace; if (word) { s.ms *= isVowel(t) ? word.stretch : Math.sqrt(word.stretch); s.up = 2 ** (word.up / 12); if (note) s.note = {hz: midiHz(note[0] + word.up), ms: note[1] * 1000 / o.speed * word.stretch, k}; } }
+  });
+  seg.forEach((s, a) => {               // a sung vowel lasts until the next vowel is due
+    if (!s.note || !isVowel(s.t) || seg[a - 1].i === s.i) return;
+    let b = a, rest = 0;
+    while (b < seg.length && (!isVowel(seg[b].t) || seg[b].i === s.i)) { if (!isVowel(seg[b].t)) rest += seg[b].ms; b++; }
+    const mine = seg.slice(a, b).filter(x => x.i === s.i), ms = Math.max(40, s.note.ms - rest);
+    mine.forEach((x, j) => { x.ms = ms * (mine.length === 1 ? 1 : [.8, .2][j]); });
+  });
+  let end = 0;
+  for (const s of seg) { s.from = end; end += s.ms; s.to = end; }
+  if (end > 60000) throw Error('Too long: keep it under a minute');
+  const when = words.map((word, w) => {
+    const mine = seg.filter(s => s.w === w), from = mine[0]?.from ?? 0, to = mine.at(-1)?.to ?? 0, heads = mine.filter((s, j) => isVowel(s.t) && mine[j - 1]?.i !== s.i);
+    return {from: from / 1000, to: to / 1000, vowels: heads.map((s, j) => ({from: (j ? s.from : from) / 1000, to: (heads[j + 1]?.from ?? to) / 1000}))};
+  });
+  const asks = words.map((_, w) => /^[^\n]*\?/.test((words[w + 1]?.gap ?? tail)));
+  const out = [];
+  for (let ms = 0, k = 0; ms < Math.floor(end); ms++) {
+    while (ms >= seg[k].to) k++;
+    const s = seg[k];
+    let F = s.F;
+    for (const [n, d] of [[seg[k - 1], ms - s.from], [seg[k + 1], s.to - ms]]) {        // glide toward the neighbours
+      if (!n || n.t === '|' || s.t === '|') continue;
+      const span = Math.min(s.ms / 2, n.t === s.t ? SPAN_MS * 1.5 : SPAN_MS);
+      if (d < span) F = F.map((x, j) => x + (n.F[j] - x) * .5 * (1 - d / span));
+    }
+    const lift = asks[s.w] ? 1 + .45 * o.lively * (ms / 1000 - when[s.w].from) / (when[s.w].to - when[s.w].from) : 1;
+    out.push({F, av: s.av, bands: s.bands, asp: s.asp, f0: s.note ? s.note.hz * (1 + .012 * Math.sin(ms * .035))
+      : (o.pitch * (1 + o.lively * (.08 - .22 * ms / end)) + 14 * o.lively * o.pitch / 115 * (s.t.at(-1) === '1')) * (s.up ?? 1) * lift});
+  }
+  for (const [key, n] of [['av', 6], ['f0', words.some(w => w.notes.length) ? 20 : 40]]) {               // nothing in a throat jumps
+    const c = [0];
+    for (const p of out) c.push(c.at(-1) + p[key]);
+    out.forEach((p, i) => { const a = Math.max(0, i - n), b = Math.min(out.length, i + n + 1); p[key] = (c[b] - c[a]) / (b - a); });
+  }
+  if (o.buzz === 0) for (const p of out) { p.asp += p.av * .5; p.av = 0; }
+  return {tr: out, when};
+}
+
+/** Resonances -> predictor weights and input gain. */
+function mouth(F, rate, size) {
+  let poly = [1, -TILT], gain = 1 - TILT;                   // one weight for the dull tilt of the vocal cords
+  [...F, ...UPPER].map(f => f / size).filter(f => f < rate * .48).forEach((hz, i) => {
+    const r = Math.exp(-Math.PI * BW[i] / rate), w = 2 * Math.PI * hz / rate, q = [1, -2 * r * Math.cos(w), r * r];
+    gain *= q[0] + q[1] + q[2];
+    poly = Array.from({length: poly.length + 2}, (_, i) => { let s = 0; for (let j = Math.max(0, i - 2); j <= i && j < poly.length; j++) s += poly[j] * q[i - j]; return s; });
+  });
+  const c = poly.slice(1).map(x => -x);
+  let power = 0;
+  for (let k = 1; k < 28; k++) power += tone(c, gain, k * 120, rate) ** 2;
+  return [c, gain * Math.sqrt(power) ** -EVEN];
+}
+function tone(c, gain, hz, rate) {      // how loudly the mouth rings at a frequency
+  const a = 2 * Math.PI * hz / rate, x = Math.cos(a), y = -Math.sin(a);
+  let re = 0, im = 0;
+  for (let i = c.length - 1; i >= 0; i--) { const t = re + c[i]; re = t * x - im * y; im = t * y + im * x; }
+  return gain / Math.hypot(1 - re, im);
+}
+const hiss = (p, hz, ring) => p.bands.reduce((s, [c, w, a]) => s + a * Math.exp(-(((hz - c) / w) ** 2)), 0) + p.asp * ring * (.3 + hz / 1500);
+
+/** One FLAC frame per buzz. The warm-up carries the ringing over from the frame before, so every correction is zero. */
+const talkRate = o => Math.round(10000 / Math.max(1, o.size));      // a big mouth at 10 kHz needs weights too exact for FLAC
+function talkFlac(o, tr, loud = 2.2) {
+  const rate = talkRate(o), bits = 10, top = 511, rnd = random(1), frames = [], pcm = [];
+  let past = Array(32).fill(0);
+  for (let pos = 0; pos * 1000 < tr.length * rate;) {
+    const p = tr[Math.floor(pos * 1000 / rate)], [c, gain] = mouth(p.F, rate, o.size);
+    let n = 96, f = null, y = Array(n).fill(0);
+    const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+    if (p.av > .05) {
+      n = Math.max(16, Math.round(rate / p.f0 * (.99 + rnd() * .02)));
+      let shift = 15;
+      while (Math.max(...c.map(Math.abs)) * 2 ** shift >= 2047) shift--;
+      const q = c.map(v => Math.round(v * 2 ** shift)), x = [...past], next = () => { let s = 0; for (let k = 0; k < q.length; k++) s += q[k] * x[x.length - 1 - k]; return Math.floor(s / 2 ** shift); };
+      const push = p.av * gain * loud * top * 4, rough = .1 * loud * top * p.bands.reduce((s, b) => s + b[2], 0) + push * .15 * Math.max(0, 2 - o.buzz);
+      q.forEach((_, i) => x.push(Math.max(-top, Math.min(top, next() + Math.round(push * !i + gauss() * rough)))));
+      f = {start: x.slice(32), q, shift};
+      while (x.length < 32 + n) x.push(next());
+      y = x.slice(32, 32 + n);
+      if (n <= q.length) f = {start: y, q: q.slice(0, n - 1), shift};
+    } else if (p.bands.length || p.asp) {
+      const wave = Array(32).fill(0);
+      for (let k = 1; k <= 16; k++) { const hz = k * rate / 32, m = hiss(p, hz, tone(c, gain, hz, rate)) * (p.asp ? 1.4 : 1) * loud * top * .136 * (o.buzz ? 1 : 3), at = rnd() * 2 * Math.PI; for (let i = 0; i < 32; i++) wave[i] += m * Math.cos(2 * Math.PI * k * i / 32 + at); }
+      const sign = rnd() < .5 ? 1 : -1, start = wave.map(v => Math.max(-top, Math.min(top, Math.round(v))));
+      f = {start, q: [...Array(31).fill(0), sign], shift: 0};
+      y = Array.from({length: n}, (_, i) => start[i % 32] * sign ** Math.floor(i / 32));
+    }
+    if (y.some(v => Math.abs(v) > top * .8 + 1) && loud > .05) return talkFlac(o, tr, loud * .85);
+    past = [...past, ...y].slice(-32);
+    if (!f && frames.length && !frames.at(-1).f) frames.at(-1).n += n; else frames.push({n, f});
+    pcm.push(...y);
+    pos += n;
+  }
+  const w = writer(), sizes = frames.map(f => f.n);
+  [0x66, 0x4C, 0x61, 0x43, 0x80, 0, 0, 0x22].forEach(b => w.put(b, 8, HEAD));
+  for (const [v, n] of [[Math.min(...sizes), 16], [Math.max(...sizes), 16], [0, 24], [0, 24], [rate, 20], [0, 3], [bits - 1, 5], [0, 4], [pcm.length, 32], [0, 32], [0, 32], [0, 32], [0, 32]]) w.put(v, n, HEAD);
+  let at = 0;
+  for (const {n, f} of frames) {
+    const from = w.bytes.length, small = n <= 256;
+    for (const [v, b] of [[0xFFF9, 16], [small ? 6 : 7, 4], [0, 12]]) w.put(v, b, FRAME);
+    if (at < 128) w.put(at, 8, FRAME);
+    else { let v = at, lead = 63; const out = []; while (v > lead) { out.unshift(128 | v & 63); v >>= 6; lead >>= 1; } [(254 ^ lead << 1 | v) & 255, ...out].forEach(b => w.put(b, 8, FRAME)); }
+    w.put(n - 1, small ? 8 : 16, FRAME);
+    w.put(crc(w.bytes.slice(from), 7, 8), 8, SUM);
+    if (!f) { w.put(0, 8, PRED); w.put(0, bits, START); } else {
+      const prec = Math.max(...f.q.map(k => 33 - Math.clz32(Math.max(k, ~k))));
+      w.put((32 | f.q.length - 1) << 1, 8, PRED);
+      for (const s of f.start.slice(0, f.q.length)) w.put(s, bits, START);
+      w.put(prec - 1, 4, PRED); w.put(f.shift, 5, PRED); for (const k of f.q) w.put(k, prec, PRED);
+      w.put(0, 6, ZERO); w.put(15, 4, ZERO); w.put(0, 5, ZERO);
+    }
+    w.align();
+    w.put(crc(w.bytes.slice(from), 0x8005, 16), 16, SUM);
+    w.align();
+    at += n;
+  }
+  return {kind: 'flac', bytes: Uint8Array.from(w.bytes), tags: w.tags, audio: [Float32Array.from(pcm, v => v / 512)], pcm: [Int32Array.from(pcm)], rate, seconds: pcm.length / rate};
+}
+
+// Opus has a speech codec inside, SILK (RFC 6716 s4.2.7). This writes its settings by hand: mouth, loudness, pitch, pulses.
+const price = (pdf, k) => pdf[k] ? -Math.log2(pdf[k] / 256) : 99;
+function coder() {                      // the range coder, as one big integer, so carries take care of themselves
+  let low = 0n, range = 2 ** 31, size = 31;
+  return {
+    put(pdf, k) {
+      let total = 0, below = 0;
+      pdf.forEach((p, i) => { total += p; if (i < k) below += p; });
+      const r = Math.floor(range / total);
+      if (below) { low += BigInt(range - r * (total - below)); range = r * pdf[k]; } else range -= r * (total - pdf[k]);
+      while (range <= 2 ** 23) { low <<= 8n; range *= 256; size += 8; }
+    },
+    done() {                            // the roundest number in the interval; the decoder fills in missing zeros
+      const high = low + BigInt(range), all = 1n << BigInt(size), limit = high < all ? high : all, round = z => (low + (1n << z) - 1n) >> z << z;
+      let z = BigInt(size);
+      while (round(z) >= limit) z--;
+      const n = (size + 7) >> 3, out = (round(z) << BigInt(n * 8 - size)).toString(16).padStart(n * 2, '0').match(/../g).map(x => parseInt(x, 16));
+      while (out.length > 1 && !out.at(-1)) out.pop();
+      return out;
+    },
+  };
+}
+const COS = Array.from({length: 128}, (_, i) => Math.cos(Math.PI * i / 64));
+/** Power spectrum -> the 10 weights that best imitate it, and how loud their input should be. */
+function levinson(power) {
+  const r = Array.from({length: 11}, (_, k) => { let s = 0; for (let i = 0; i <= 64; i++) s += power[i] * COS[i * k % 128] * (i && i < 64 ? 1 : .5); return s / 64; });
+  let a = [], e = r[0];
+  for (let i = 0; i < 10; i++) {
+    let s = 0;
+    for (let j = 0; j < i; j++) s += a[j] * r[i - j];
+    const k = (r[i + 1] - s) / e;
+    a = [...a.map((x, j) => x - k * a[i - 1 - j]), k];
+    e *= 1 - k * k;
+  }
+  return [a, Math.sqrt(e)];
+}
+const WAVES = [Math.cos, Math.sin].map(f => Array.from({length: 513}, (_, i) => Array.from({length: 12}, (_, k) => f(Math.PI * i / 512 * (5.5 - k)))));
+/** The weights as 10 rising numbers up to 32768, which is how SILK stores a mouth. */
+function lineSpectrum(a) {
+  const A = [1, ...a.map(x => -x), 0], out = [];
+  WAVES.forEach((rows, s) => {
+    const c = A.map((x, i) => s ? x - A[11 - i] : x + A[11 - i]), v = rows.map(row => { let t = 0; for (let k = 0; k < 12; k++) t += c[k] * row[k]; return t; });
+    v[0] ||= v[1];
+    for (let i = 0; i < 512; i++) if (v[i] * v[i + 1] < 0) out.push((i + v[i] / (v[i] - v[i + 1])) * 64);
+  });
+  return out.length === 10 ? out.sort((x, y) => x - y) : a.map((_, k) => 32768 * (k + 1) / 11);
+}
+const SPACING = MOUTHS.map(book => {
+  const c = [0, ...book, 256];
+  return book.map((_, j) => {
+    const k = j + 1, x = (Math.floor(1024 / (c[k] - c[k - 1])) + Math.floor(1024 / (c[k + 1] - c[k]))) * 65536, i = 32 - Math.clz32(x), y = (i & 1 ? 32768 : 46214) >> ((32 - i) >> 1);
+    return y + ((213 * ((x >>> (i - 8)) & 127) * y) >> 16);
+  });
+});
+const TWEAK = t => ((t * 1024 - Math.sign(t) * 102) * 11796) >> 16;
+/** The closest mouth SILK can store, minus a little for every bit it costs: [codebook entry, 10 tweaks]. */
+function nearestMouth(want, voiced, thrift) {
+  const e = [0, ...want, 32768], care = want.map((_, k) => 1 / Math.max(60, e[k + 1] - e[k]) + 1 / Math.max(60, e[k + 2] - e[k + 1]));
+  let best = [Infinity];
+  for (let m = 0; m < 32; m++) {
+    let loss = thrift * price(LSF1[voiced], m), res = 0;
+    const tweaks = [];
+    for (let k = 9; k >= 0 && loss < best[0]; k--) {
+      const pdf = LSF2[LSF2_PICK[m][k]], carry = k < 9 ? (res * WEIGHTS[WEIGHT_PICK[m][k]][k]) >> 8 : 0, guess = Math.round(((want[k] - MOUTHS[m][k] * 128) * SPACING[m][k] / 16384 - carry) / 184);
+      let win = [Infinity];
+      for (const t of new Set([0, ...[-1, 0, 1].map(d => Math.max(-10, Math.min(10, guess + d)))])) {
+        const r = carry + TWEAK(t), got = MOUTHS[m][k] * 128 + Math.trunc(r * 16384 / SPACING[m][k]), cost = price(pdf, Math.max(-4, Math.min(4, t)) + 4) + (Math.abs(t) > 3 ? price(LSF_MORE, Math.abs(t) - 4) : 0);
+        const j = (care[k] * (got - want[k])) ** 2 + thrift * cost;
+        if (j < win[0] || (j === win[0] && t < win[1])) win = [j, t, r];
+      }
+      loss += win[0]; tweaks[k] = win[1]; res = win[2];
+    }
+    if (loss < best[0]) best = [loss, m, tweaks];
+  }
+  return best.slice(1);
+}
+const LOUDNESS = Array.from({length: 64}, (_, i) => {
+  const x = Math.floor(0x1D1C71 * i / 65536) + 2090, whole = 2 ** (x >> 7), f = x & 127;
+  return (whole + (((-174 * f * (128 - f)) >> 16) + f) * Math.floor(whole / 128)) / 65536;
+});
+/** 20 ms per frame, three frames per packet, 12 kHz. */
+function talkOpus(o, tr) {
+  const rate = 12000, count = Math.ceil(tr.length / 60) * 3, pulse = Math.max(1, Math.round(o.buzz)), loud = o.buzz ? .35 : 1.4, memo = new Map(), packets = [];
+  const at = ms => tr[ms] ?? {...tr.at(-1), av: 0, bands: [], asp: 0}, mean = (f, get) => { let s = 0; for (let i = 0; i < 20; i++) s += get(at(f * 20 + i)); return s / 20; };
+  const model = ms => {
+    if (!memo.has(ms)) {
+      const p = at(ms), [c, gain] = mouth(p.F, rate, o.size), power = [];
+      for (let i = 0; i < 65; i++) { const hz = i * rate / 128, ring = tone(c, gain, hz, rate); power.push((p.av * ring) ** 2 + (hiss(p, hz, ring) * (p.asp ? .2 : .142)) ** 2); }
+      const floor = Math.max(...power) * 2e-5 + 1e-12;
+      memo.set(ms, levinson(power.map(x => x + floor)));
+    }
+    return memo.get(ms);
+  };
+  let level = null, lag = 0, clock = 0, wasVoiced = false;
+  for (let first = 0; first < count; first += 3) {
+    const out = coder(), kinds = [0, 1, 2].map(i => {      // 0 silence, 1 hiss, 2 voice
+      const av = mean(first + i, p => p.av), noisy = Math.round(mean(first + i, p => p.bands.length || p.asp ? 1 : 0) * 20);
+      return av > .12 && !(noisy > 10 && av < .2) ? 2 : noisy > 2 || av > .03 ? 1 : 0;
+    });
+    for (const kind of kinds) out.put([1, 1], +(kind > 0));
+    out.put([1, 1], 0);                                     // no spare copies for lost packets
+    kinds.forEach((kind, i) => {
+      const f = first + i, start = !i, from = f * 20, voiced = +(kind === 2), period = rate / mean(f, p => p.f0), sort = kind * 2 + (kind === 1);
+      out.put(TYPE[+(kind > 0)], sort);
+      for (let s = 0; s < 4; s++) {                         // loudness, every 5 ms
+        const need = Math.max(1e-3, model(from + s * 5 + 2)[1] * 37800 * loud * (voiced ? Math.sqrt(period) / pulse * .7 : 256 / 60)), least = (n, f) => { let b = 0, v = Infinity; for (let i = 0; i < n; i++) { const x = f(i); if (x < v) { v = x; b = i; } } return b; };
+        const want = kind ? least(64, i => Math.abs(Math.log(LOUDNESS[i] / need))) : 0;
+        if (start && !s) { out.put(GAIN_HIGH[kind], want >> 3); out.put(Array(8).fill(32), want & 7); level = level === null ? want : Math.max(want, level - 16); }
+        else { const land = d => Math.max(0, Math.min(63, Math.max(2 * d - 16, level + d - 4))), d = least(41, d => Math.abs(land(d) - want) + .22 * price(GAIN_STEP, d)); level = land(d); out.put(GAIN_STEP, d); }
+      }
+      const ms = voiced ? from + 11 : [8, 10, 12, 14].reduce((b, d) => model(from + d)[1] > model(b)[1] ? from + d : b, from + 6);
+      const [m, tweaks] = nearestMouth(lineSpectrum(model(ms)[0]), voiced, kind ? .02 : 9);
+      out.put(LSF1[voiced], m);
+      tweaks.forEach((t, k) => { out.put(LSF2[LSF2_PICK[m][k]], Math.max(-4, Math.min(4, t)) + 4); if (Math.abs(t) > 3) out.put(LSF_MORE, Math.abs(t) - 4); });
+      out.put(BLEND, voiced && wasVoiced ? 2 : 4);          // start halfway from the previous mouth
+      const pulses = Array(240).fill(0);
+      if (voiced) {
+        const old = lag;
+        lag = Math.max(24, Math.min(215, Math.round(period)));
+        const step = wasVoiced && !start ? lag - old + 9 : null, near = step >= 1 && step <= 20;
+        if (step !== null) out.put(LAG_STEP, near ? step : 0);
+        if (!near) { out.put(LAG_HIGH, Math.floor((lag - 24) / 6)); out.put(LAG_LOW, (lag - 24) % 6); }
+        out.put(CONTOUR, 0); out.put(PERIODICITY, 0);
+        for (let s = 0; s < 4; s++) out.put(LTP, 0);
+        if (start) out.put([128, 64, 64], 0);
+        if (!wasVoiced) clock = f * 240 + 4;
+        for (; clock < (f + 1) * 240; clock += period) if (clock >= f * 240) pulses[Math.floor(clock) - f * 240] = pulse;
+      }
+      wasVoiced = !!voiced;
+      let seed = (f + 1) % 4;
+      out.put([64, 64, 64, 64], seed);
+      for (let n = 0; n < 240; n++) {                       // the decoder flips signs at random, so flip them first
+        seed = (Math.imul(seed, 196314165) + 907633515) >>> 0;
+        if (seed >>> 31) pulses[n] *= -1;
+        seed = (seed + pulses[n]) >>> 0;
+      }
+      const blocks = Array.from({length: 15}, (_, b) => pulses.slice(b * 16, b * 16 + 16)), sum = b => b.reduce((s, v) => s + Math.abs(v), 0), totals = blocks.map(sum), rates = RATE[voiced];
+      const cost = rates.map((_, r) => price(rates, r) + totals.reduce((s, n) => s + price(COUNT[r], n), 0)), r = cost.indexOf(Math.min(...cost));
+      out.put(rates, r);
+      for (const n of totals) out.put(COUNT[r], n);
+      const put = b => { const n = sum(b), half = b.length / 2; if (n && b.length > 1) { out.put(SPLITS[b.length][n - 1], sum(b.slice(0, half))); put(b.slice(0, half)); put(b.slice(half)); } };
+      blocks.forEach(put);
+      blocks.forEach((b, i) => { for (const v of b) if (v) out.put(SIGN[sort][Math.min(totals[i], 6)], +(v > 0)); });
+    });
+    packets.push([0x38, ...out.done()]);
+  }
+  return {kind: 'opus', ...ogg(packets, 1, 0), audio: null, rate: 48000};
+}
+function compileTalk(text) {
+  const {o, voices: [words], tail} = parseTalk(text);
+  if (!words.length) throw Error('Write some English words under the talk line');
+  const {tr, when} = track(o, words, tail);
+  return {...(o.flac ? talkFlac : talkOpus)(o, tr), talk: true, words: when, wild: null, note: ''};
+}
+
+const compile = text => (isTalk(text) ? compileTalk : /^\s*opus\b/.test(text) ? compileOpus : compileFlac)(text);
 
 const PRESETS = {
+Hello: `talk speed .85
+Hello! I am a codec. There is no recording of me.
+`,
+Daisy: `talk
+Daisy{D4 .9s B3 .9s} Daisy{G3 .9s D3 .9s} give{E3 .3s} me{F#3 .3s} your{G3 .3s} answer{E3 .6s G3 .3s} do{D3 1.8s}
+I'm{A3 .9s} half{D4 .9s} crazy{B3 .9s G3 .9s} all{E3 .3s} for{F#3 .3s} the{G3 .3s} love{A3 .6s} of{B3 .3s} you{A3 1.8s}
+`,
 Bell: `# Two resonators, blended by FLAC's stereo transform
 stereo mix
 tones 523:7000:1.6 1407:4200:.9 2890:2800:.5
@@ -683,6 +1106,13 @@ function surprise(rnd = Math.random) {
 /** Change one number (or swap two words of Opus text), keeping only results that are legal and audible. */
 function mutate(text, rnd = Math.random) {
   const pick = a => a[Math.floor(rnd() * a.length)];
+  if (isTalk(text)) {
+    try {
+      const p = parseTalk(text), w = pick(p.voices[0]), by = pick([-5, -3, -2, 2, 3, 5]);
+      if (w.notes.length) pick(w.notes)[0] += by; else if (rnd() < .6) w.up = Math.max(-12, Math.min(12, w.up + by)); else w.stretch = Math.max(.4, Math.min(4, w.stretch * pick([.5, 1.5, 2])));
+      return writeTalk(p);
+    } catch { return text; }
+  }
   if (/^\s*opus\b/.test(text)) {
     const words = [...text.matchAll(/[^\s]+/g)].slice(1);
     if (words.length < 2) return text;
@@ -722,6 +1152,7 @@ const framed = self !== top;            // published pages run in a sandboxed fr
 const HOME = framed ? 'https://hcohm.github.io/codec-music/' : location.href.split('#')[0];
 let art = null, buffer = null, patch = null, wanted = false, ctx = null, master = null, node = null, t0 = 0, ownHash = '';
 let shown = '', limited = '', grabbed = null, preview = null, picked = '', past = [], future = [], lastKey = '', lastAt = 0, busy = false, again = false, hashTimer = 0;
+let speech = null;                      // the parsed text while the patch is talk
 let sel = 0, scale = 'Minor pentatonic', key = 0, base = 48;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 function h(tag, props = {}, ...kids) {
@@ -762,11 +1193,12 @@ function travel(from, to) { if (!from.length) return; to.push(shown); lastKey = 
     held, absolute edits start over from the patch it was grabbed in, so passing through somewhere leaves no trace. */
 function edit(id, fn, absolute = false) {
   let p;
-  try { p = parse(absolute && grabbed !== null ? grabbed : shown); } catch { return; }
+  const from = absolute && grabbed !== null ? grabbed : shown;
+  try { p = isTalk(from) ? parseTalk(from) : parse(from); } catch { return; }
   fn(p);
-  let next = write(p);
-  if (!p.voices.some(v => v.kind === 'poly')) try { const t = tame(next) ?? next; if (t !== next) limited = t; next = t; } catch { /* shown as an error below */ }
-  preview ??= [0, 1.6];
+  let next = p.talk ? writeTalk(p) : write(p);
+  if (!p.talk && !p.voices.some(v => v.kind === 'poly')) try { const t = tame(next) ?? next; if (t !== next) limited = t; next = t; } catch { /* shown as an error below */ }
+  preview ??= [0, p.talk ? 2.5 : 1.6];
   change(next, id);
 }
 
@@ -788,8 +1220,8 @@ function ramp() {
   return Array.from({length: 256}, (_, i) => { const p = i / 255 * 4, k = Math.min(3, Math.floor(p)); return stops[k].map((v, c) => v + (stops[k + 1][c] - v) * (p - k)); });
 }
 // Musical patches get a pitch-spaced axis; raw curves and Opus an even one. up: 0 at the bottom, 1 at the top.
-const LOW = 60, musical = () => patch && !patch.voices.some(v => v.kind === 'poly');
-const nyquist = () => (patch ? patch.o.rate : 48000) / 2;
+const LOW = 60, musical = () => speech || (patch && !patch.voices.some(v => v.kind === 'poly'));
+const nyquist = () => (speech ? (speech.o.flac ? talkRate(speech.o) : 12000) : patch ? patch.o.rate : 48000) / 2;
 const toUp = hz => musical() ? Math.log(hz / LOW) / Math.log(nyquist() / LOW) : hz / nyquist();
 const toHz = up => musical() ? LOW * (nyquist() / LOW) ** up : up * nyquist();
 function draw(audio, rate) {
@@ -809,21 +1241,22 @@ function draw(audio, rate) {
     for (let y = 0; y < H; y++) { const b = bins[y] | 0, v = db[b] + (db[b + 1] - db[b]) * (bins[y] - b); out[y * W + x] = lut[Math.min(255, Math.round(255 * v ** 1.6))]; }
   }
   g.putImageData(img, 0, 0);
-  $('hi').textContent = `${+(rate / 2000).toFixed(1)} kHz`;
+  $('hi').textContent = `${+(nyquist() / 1000).toFixed(1)} kHz`;
 }
 const channels = b => Array.from({length: b.numberOfChannels}, (_, i) => b.getChannelData(i));
-const redraw = () => { if (art?.audio) draw(art.audio, art.rate); else if (buffer) draw(channels(buffer), buffer.sampleRate); };
+const redraw = () => { if (art?.audio) draw(art.audio, art.rate); else if (buffer && speech) draw([Float32Array.from({length: buffer.length >> 1}, (_, i) => (buffer.getChannelData(0)[2 * i] + buffer.getChannelData(0)[2 * i + 1]) / 2)], buffer.sampleRate / 2);      // speech stops at 6 kHz, so zoom in
+  else if (buffer) draw(channels(buffer), buffer.sampleRate); };
 
-function showBytes({bytes, tags, kind}) {
+function showBytes({bytes, tags, kind, talk}) {
   const spans = [];
   for (let i = 0, j; i < bytes.length; i = j) {
     for (j = i; j < bytes.length && tags[j] === tags[i];) j++;
-    const part = [...bytes.slice(i, j)], asText = kind === 'opus' && (tags[i] === START || tags[i] === PRED);
+    const part = [...bytes.slice(i, j)], asText = kind === 'opus' && !talk && (tags[i] === START || tags[i] === PRED);
     spans.push(h('span', {className: 'k' + tags[i], textContent: asText ? new TextDecoder().decode(Uint8Array.from(part)) : part.map(b => b.toString(16).padStart(2, '0')).join(' ') + ' '}));
   }
   $('bytes').replaceChildren(...spans);
   const names = kind === 'flac' ? [['k0', 'file header'], ['k1', 'frame header'], ['k5', 'checksums'], ['k3', 'the guessing rule'], ['k2', 'starting samples'], ['k4', 'corrections, all zero']]
-    : [['k0', 'container'], ['k5', 'checksums'], ['k2', 'packet headers'], ['k3', 'audio data, which is your text']];
+    : [['k0', 'container'], ['k5', 'checksums'], ['k2', 'packet headers'], ['k3', talk ? 'mouth shapes, pitch, loudness and pulses' : 'audio data, which is your text']];
   $('key').replaceChildren('By color: ', ...names.flatMap(([c, t], i) => [i ? ', ' : '', h('b', {className: c, textContent: t})]), '.');
 }
 
@@ -836,6 +1269,7 @@ let snip = null;
 /** When nothing is playing, let the change just made be heard: [start, length] in seconds. */
 function audition() {
   if (!preview || node || !buffer || !ctx || grabbed !== null) return;
+  if (preview.word !== undefined) { const w = art?.words?.[preview.word]; preview = w ? [w.from, w.to - w.from + .06] : [0, 2]; }
   const [from, length] = preview, source = ctx.createBufferSource(), fade = ctx.createGain(), t = ctx.currentTime, long = Math.min(length, buffer.duration - from);
   preview = null;
   if (snip) { snip.gain.cancelScheduledValues(t); snip.gain.setTargetAtTime(0, t, .008); }
@@ -893,7 +1327,7 @@ async function pass(text) {
   for (const b of $('presets').children) if (PRESETS[b.textContent]) b.setAttribute('aria-pressed', PRESETS[b.textContent] === text);
   const opus = /^\s*opus\b/.test(text);
   let next;
-  try { patch = opus ? null : parse(text); controls(); next = compile(text); }
+  try { speech = isTalk(text) ? parseTalk(text) : null; patch = opus || speech ? null : parse(text); controls(); next = compile(text); }
   catch (e) { status(e.message, true, !!e.over); items(); return; }       // keep the last good sound
   const show = () => {
     art = next; redraw(); showBytes(art); items();
@@ -909,7 +1343,7 @@ async function pass(text) {
     decoded = new AudioBuffer({length: next.audio[0].length, numberOfChannels: next.audio.length, sampleRate: next.rate});
     next.audio.forEach((x, i) => decoded.copyToChannel(x, i));
   }
-  if (!decoded) { status("This browser can't decode Opus in an Ogg file. Try Chrome or Firefox.", true); return; }
+  if (!decoded) { status(`This browser can't decode Opus in an Ogg file. ${speech ? 'Switch to a FLAC file below, or try' : 'Try'} Chrome or Firefox.`, true); return; }
   let energy = 0;
   for (const x of channels(decoded)) for (let i = 0; i < x.length; i += 7) energy += x[i] * x[i];
   decoded.level = Math.min(1, .2 / Math.sqrt(energy * 7 / decoded.length / decoded.numberOfChannels + 1e-12));
@@ -944,6 +1378,7 @@ function noteAt(v, o, up) {             // the nearest note of the scale that th
 }
 /** Everything that can be grabbed on the picture: tones in a long sound, notes in a melody. */
 function handles() {
+  if (speech) return spoken();
   if (!patch) return [];
   const {o} = patch;
   if (o.frames > 1) return patch.voices.flatMap((v, i) => v.muted || !(pitched(v) || v.kind === 'drum') ? [] : steps(v, o).flatMap((s, c) => s === '~' ? [] : [{
@@ -977,12 +1412,12 @@ function items() {
     const d = now[n];
     e.hidden = !d;                      // hidden, never removed: a touch dies with the element it started on
     if (!d) return;
-    const melody = d.step !== undefined, x = clamp(d.x, melody ? 0 : .02, melody ? 1 : .98);
-    e.className = `item v${d.i} ${melody ? 'note' : 'dot'}${x < .3 ? ' left' : ''}${d.up > .85 ? ' low' : ''}${d.id === picked ? ' sel' : ''}${melody && d.i !== sel ? ' other' : ''}`;
-    e.style.left = x * 100 + '%'; e.style.top = clamp(1 - d.up, .03, .97) * 100 + '%'; e.style.width = melody ? 100 / patch.o.frames + '%' : '';
+    const melody = d.step !== undefined, block = melody || d.wide, x = clamp(d.x, block ? 0 : .02, block ? 1 : .98);
+    e.className = `item v${d.i} ${melody ? 'note' : d.wide ? 'word' : 'dot'}${x < .3 ? ' left' : ''}${d.up > .85 ? ' low' : ''}${d.id === picked ? ' sel' : ''}${melody && d.i !== sel ? ' other' : ''}`;
+    e.style.left = x * 100 + '%'; e.style.top = clamp(1 - d.up, .03, .97) * 100 + '%'; e.style.width = melody ? 100 / patch.o.frames + '%' : d.wide ? d.wide * 100 + '%' : '';
     e.style.setProperty('--s', (d.size ?? 0) + 'px');
-    e.firstChild.textContent = melody ? d.label.split(',')[0] : d.label;
-    e.setAttribute('aria-label', `Voice ${d.i + 1}, ${d.label}. Arrow keys move it, Delete removes it.`);
+    e.firstChild.textContent = melody ? d.label.split(',')[0] : !d.wide ? d.label : d.wide * view.clientWidth > d.text.length * 7 + 8 ? d.text : '';
+    e.setAttribute('aria-label', d.wide ? `${d.label}. Up and down change the pitch, left and right the length, Delete removes the word.` : `Voice ${d.i + 1}, ${d.label}. Arrow keys move it, Delete removes it.`);
     e.tabIndex = d.id === picked || (n === 0 && !now.some(d => d.id === picked)) ? 0 : -1;
   });
   tools();
@@ -990,7 +1425,7 @@ function items() {
 const canAdd = v => v && (patch.o.frames > 1 ? pitched(v) || v.kind === 'drum' : v.kind === 'tones' && !v.play && v.args.length < 16);
 function tools() {
   const d = now.find(d => d.id === picked), box = $('tools'), v = patch?.voices[sel], melody = patch?.o.frames > 1;
-  const tip = !patch ? 'Click the picture to hear it from that word.'
+  const tip = speech ? 'Drag a word up for pitch, or right to stretch it. Click elsewhere to play from there.' : !patch ? 'Click the picture to hear it from that word.'
     : canAdd(v) ? `Click an empty spot to add a ${melody ? (v.kind === 'drum' ? 'drum' : 'note') : 'tone'}. Drag to move${melody ? '' : ': up for pitch, right to ring longer'}.`
     : melody ? 'This instrument has no pitch. Switch its steps on and off in the grid below.'
     : now.some(d => d.i === sel) ? `Drag the dot up for pitch${v.kind === 'drone' ? ', right to grow, left to fade' : ''}.` : 'Shape this voice with the sliders below.';
@@ -1010,7 +1445,7 @@ view.onpointerdown = e => {
   const el = e.target.closest('.item'), d = el && now[[...$('items').children].indexOf(el)];
   tapped = [e.clientX, e.clientY];
   held = d || null;
-  if (d) { view.setPointerCapture(e.pointerId); picked = d.id; if (d.i !== sel) { sel = d.i; controls(); } items(); el.focus({preventScroll: true}); e.preventDefault(); }
+  if (d) { view.setPointerCapture(e.pointerId); d.grab = spot(e); picked = d.id; if (d.i !== sel || speech) { sel = d.i; controls(); } items(); el.focus({preventScroll: true}); e.preventDefault(); }
 };
 view.onpointermove = e => {
   if (!held || (tapped && Math.hypot(e.clientX - tapped[0], e.clientY - tapped[1]) < 4)) return;
@@ -1023,6 +1458,7 @@ view.onpointerup = e => {
   held = tapped = null;
   if (!click) return;
   const [x, up] = spot(e);
+  if (d?.wide) { hearWord(d.word); return; }
   if (d) { if (d.step !== undefined && !node) { grabbed = null; preview = [d.step * patch.o.samples / patch.o.rate, patch.o.samples / patch.o.rate]; audition(); } return; }
   if (!patch) { play(x * art.seconds); return; }
   if (!canAdd(patch.voices[sel])) { play(x * art.seconds); return; }
@@ -1041,10 +1477,11 @@ $('items').onkeydown = e => {
   if (!by) return;
   e.preventDefault(); picked = d.id; sel = d.i;
   edit('nudge', p => d.nudge(p.voices[d.i], p.o, ...by));
-  patch = parse(shown); items();
+  if (speech) speech = parseTalk(shown); else patch = parse(shown);
+  items();
   [...$('items').children][now.findIndex(d => d.id === picked)]?.focus({preventScroll: true});
 };
-$('items').onfocusin = e => { const d = now[[...$('items').children].indexOf(e.target)]; if (d && d.id !== picked) { picked = d.id; if (d.i !== sel) { sel = d.i; controls(); } items(); } };
+$('items').onfocusin = e => { const d = now[[...$('items').children].indexOf(e.target)]; if (d && d.id !== picked) { picked = d.id; if (d.i !== sel || speech) { sel = d.i; controls(); } items(); } };
 $('seek').oninput = () => { if (buffer) play(Number($('seek').value) * buffer.duration); };
 // A gesture lasts from press to release; sound starts once it ends
 addEventListener('pointerdown', () => { sound(); grabbed = shown; lastKey = ''; }, true);
@@ -1288,10 +1725,10 @@ function readWords() {
   return text;
 }
 function lightWord(t) {
-  const chips = $('chips');
+  const chips = $('chips'), times = speech ? art?.words?.map(w => w.from) ?? [] : words.map(w => w.time);
   if (!chips || patch) return;
-  let n = words.findIndex(w => w.time > t + .001);
-  n = (n < 0 ? words.length : n) - 1;
+  let n = times.findIndex(x => x > t + .001);
+  n = (n < 0 ? times.length : n) - 1;
   const all = chips.querySelectorAll('button'), was = chips.querySelector('.now');
   if (was !== all[n]) { was?.classList.remove('now'); all[n]?.classList.add('now'); }
 }
@@ -1329,6 +1766,100 @@ function wordsPanel() {
     button('Backwards', by(t => [...t].reverse().join(''))), button('Shout', by(t => t.toUpperCase())), button('Whisper', by(t => t.toLowerCase())), button('Twice', by(t => t.trimEnd() + '\n' + t))),
   h('p', {textContent: 'These letters are the audio data. Click a word to hear and change it, or write your own below.'}), one, chips, area));
 }
+// ---- talking: words are blocks on the picture, and chips below it ----
+const CAST = {Person: {}, Robot: {pitch: 95, lively: 0, buzz: 6}, Giant: {pitch: 68, size: 1.35, speed: .8}, Mouse: {pitch: 290, size: .7, lively: 1.6}, Ghost: {buzz: 0, speed: .7}};
+const chosen = () => { const [, n, k] = picked.split(':'), count = speech?.voices[0].length ?? 0; return n !== undefined && Number(n) < count ? [Number(n), Number(k ?? 0)] : [-1, 0]; };
+const syllables = w => (w.sounds ?? sounds(w.text)).filter(isVowel).length;
+const noteOf = (w, k) => { while (w.notes.length <= k) w.notes.push([...w.notes.at(-1)]); return w.notes[k]; };
+function bend(w, k, by) { if (w.notes.length) { const n = noteOf(w, k); n[0] = clamp(n[0] + by, 31, 76); } else w.up = clamp(w.up + by, -24, 24); }
+function lengthen(w, k, by) { if (w.notes.length) { const n = noteOf(w, k); n[1] = clamp(n[1] * by, .08, 8); } else w.stretch = clamp(w.stretch * by, .3, 8); }
+const pitchText = w => w.up ? `${w.up > 0 ? '+' : '−'}${Math.abs(w.up)} semitone${Math.abs(w.up) > 1 ? 's' : ''}` : 'normal pitch';
+/** One block per spoken word, or per sung note. */
+function spoken() {
+  const [words] = speech.voices;
+  if (!art?.talk || art.words.length !== words.length) return [];
+  const total = art.seconds;
+  return words.flatMap((w, n) => (w.notes.length && art.words[n].vowels.length ? art.words[n].vowels : [art.words[n]]).map(({from, to}, k) => {
+    const note = w.notes[Math.min(k, w.notes.length - 1)];
+    return {i: 0, word: n, id: `0:${n}:${k}`, x: (from + to) / 2 / total, wide: (to - from) / total, up: toUp(note ? midiHz(note[0] + w.up) : speech.o.pitch * 2 ** (w.up / 12)), text: k ? '·' : w.text, label: `${w.text}, ${note ? noteName(note[0] + w.up) : pitchText(w)}`,
+      move(words, o, x, up) {
+        const right = (x - this.grab[0]) * view.clientWidth, slack = Math.sign(right) * Math.min(Math.abs(right), 14);      // small sideways slips don't count
+        bend(words[n], k, Math.round(12 * Math.log2(toHz(up) / toHz(this.grab[1]))));
+        lengthen(words[n], k, Math.max(.1, 1 + (right - slack) / view.clientWidth * total / (to - from)));
+        preview = {word: n};
+      },
+      nudge(words, o, dx, dy) { bend(words[n], k, dy); lengthen(words[n], k, 1.15 ** dx); preview = {word: n}; },
+      remove: words.length > 1 ? p => { const [gone] = p.voices[0].splice(n, 1), next = p.voices[0][n]; if (next) next.gap = n && gone.gap.length > next.gap.length ? gone.gap : n ? next.gap : gone.gap; } : null};
+  }));
+}
+function sing(p) {                      // a random walk through a pentatonic scale, one note per syllable
+  const root = clamp(Math.round(hzMidi(p.o.pitch)), 38, 57), pick = a => a[Math.floor(Math.random() * a.length)], steps = [0, 2, 4, 7, 9], [words] = p.voices;
+  let d = 2;
+  words.forEach((w, n) => {
+    const last = !words[n + 1] || /[.!?\n]/.test(words[n + 1].gap);
+    w.up = 0; w.stretch = 1;
+    w.notes = Array.from({length: Math.max(1, syllables(w))}, (_, k, all = Math.max(1, syllables(w))) => { d = clamp(d + pick([-2, -1, -1, 1, 1, 2, 3]), 0, 9); return [root + 12 * Math.floor(d / 5) + steps[d % 5], last && k === all - 1 ? .9 : pick([.3, .3, .3, .6])]; });
+  });
+}
+const allSung = p => p.voices[0].length > 0 && p.voices[0].every(w => w.notes.length);
+function talkPanel() {
+  const [n, k] = chosen(), W = p => p.voices[0][n], sung = allSung(speech), focusWord = n => { picked = `0:${n}:0`; controls(); items(); };
+  const area = h('textarea', {id: 'words', className: 'short', spellcheck: false, 'aria-label': 'What to say'}), chips = h('div', {id: 'chips'});
+  const read = p => p.voices[0].map(w => w.gap + w.text).join('') + p.tail;
+  area.oninput = () => {                // keep each word's changes while the text around it is edited
+    picked = '';
+    edit('type', p => {
+      const typed = parseTalk('talk\n' + area.value.replace(/[{}]/g, '')), [now] = typed.voices, [old] = p.voices, keep = (a, b, all = true) => { a.up = b.up; a.stretch = b.stretch; a.notes = b.notes; if (all) a.sounds = b.sounds; };
+      let a = 0, b = 1;
+      while (a < now.length && a < old.length && now[a].text === old[a].text) { keep(now[a], old[a]); a++; }
+      while (b <= Math.min(now.length, old.length) - a && now.at(-b).text === old.at(-b).text) { keep(now.at(-b), old.at(-b)); b++; }
+      if (now.length === old.length) for (let i = a; i <= now.length - b; i++) keep(now[i], old[i], false);
+      p.voices = [now]; p.tail = typed.tail;
+    });
+    preview = null;
+  };
+  chips.onclick = e => { const n = [...chips.children].filter(c => c.tagName === 'BUTTON').indexOf(e.target.closest('button')); if (n < 0) return; focusWord(n); hearWord(n); };
+  let seen = '';
+  syncs.push(p => {
+    const t = read(p), sig = JSON.stringify([t, n]);
+    if (area.value !== t) area.value = t;
+    if (sig === seen) return;
+    seen = sig;
+    const top = chips.scrollTop;
+    chips.replaceChildren(...p.voices[0].flatMap((w, i) => [...(i && w.gap.includes('\n') ? [h('i')] : []), h('button', {textContent: w.text, 'aria-pressed': i === n})]));
+    chips.scrollTop = top;
+  });
+  const swap = (p, a, b) => { const w = p.voices[0], x = w[a], y = w[b]; [x.gap, y.gap] = [y.gap, x.gap]; w[a] = y; w[b] = x; picked = `0:${b}:0`; preview = {word: b}; };
+  const count = speech.voices[0].length, one = h('div', {id: 'one'});
+  if (n >= 0) {
+    const w = W(speech), said = w.sounds ?? sounds(w.text), setSounds = f => edit('', p => { const s = [...(W(p).sounds ?? sounds(W(p).text))]; f(s); W(p).sounds = s.length ? s : null; preview = {word: n}; });
+    one.append(h('div', {className: 'row'}, h('strong', {textContent: w.text}), button('Hear it', () => hearWord(n)), button('Earlier', () => edit('', p => swap(p, n, n - 1)), {disabled: n < 1}), button('Later', () => edit('', p => swap(p, n, n + 1)), {disabled: n > count - 2}),
+        button('Repeat', () => edit('', p => { p.voices[0].splice(n + 1, 0, {...structuredClone(W(p)), gap: ' '}); preview = {word: n + 1}; })),
+        button('Remove', () => drop(spoken().find(d => d.word === n)), {disabled: count < 2}),
+        ...(w.up || w.stretch !== 1 || w.sounds ? [button('Reset', () => edit('', p => { Object.assign(W(p), {up: 0, stretch: 1, sounds: null}); preview = {word: n}; }))] : [])),
+      ...(w.notes.length ? [
+        slider('w-note', w.notes.length > 1 || syllables(w) > 1 ? `Note ${k + 1}` : 'Note', 31, 76, 1, p => noteOf(W(p), k)[0], (p, x) => { noteOf(W(p), k)[0] = x; preview = {word: n}; }, x => noteName(x)),
+        slider('w-long', 'Length', .1, 3, .05, p => noteOf(W(p), k)[1], (p, x) => { noteOf(W(p), k)[1] = x; preview = {word: n}; }, x => lengthText(x))]
+      : [slider('w-up', 'Pitch', -24, 24, 1, p => W(p).up, (p, x) => { W(p).up = x; preview = {word: n}; }, (_, p) => pitchText(W(p))),
+        slider('w-long', 'Length', -1.7, 3, .1, p => Math.log2(W(p).stretch), (p, x) => { W(p).stretch = 2 ** x; preview = {word: n}; }, x => `${(2 ** x).toFixed(1)}×`)]),
+      h('div', {className: 'row', id: 'sounds'}, h('span', {textContent: 'Sounds'}), ...said.map((t, i) => {
+        const s = h('select', {'aria-label': `Sound ${i + 1}`}, h('option', {value: '', textContent: 'remove'}), ...Object.entries(SOUNDS).map(([v, as]) => h('option', {value: v, textContent: `${v.replace('0', '')} as in ${as}`})));
+        s.value = t === 'AH0' ? t : plain(t);
+        s.onchange = () => setSounds(a => { if (s.value) a[i] = isVowel(s.value) && s.value !== 'AH0' ? s.value + '1' : s.value; else a.splice(i, 1); });
+        return s;
+      }), button('Add a sound', () => setSounds(a => a.push('AH1')))));
+  } else one.append(h('p', {textContent: 'Click a word to change its pitch, length and pronunciation.'}));
+  const T = (key, label, step, text, max = TALK[key][2]) => slider(`t-${key}`, label, TALK[key][1], max, step, p => p.o[key], (p, x) => { p.o[key] = x; }, text), kind = (text, flac) => button(text, () => edit('', p => { p.o.flac = flac; }), {'aria-pressed': speech.o.flac === flac});
+  $('voices').replaceChildren(
+    h('section', {className: 'panel', style: 'grid-column:1/-1'}, h('div', {className: 'row'}, h('h2', {textContent: 'Words'}), button(sung ? 'Another tune' : 'Sing it', () => { picked = ''; edit('', sing); buffer = null; play(); }), ...(speech.voices[0].some(w => w.notes.length || w.up || w.stretch !== 1) ? [button('Speak normally', () => { picked = ''; edit('', p => { for (const w of p.voices[0]) Object.assign(w, {notes: [], up: 0, stretch: 1}); }); })] : [])), area, chips, one),
+    h('section', {className: 'panel', style: 'grid-column:1/-1'}, h('div', {className: 'row'}, h('h2', {textContent: 'Voice'}), ...Object.entries(CAST).map(([name, o]) => button(name, () => edit('', p => { for (const k in TALK) p.o[k] = o[k] ?? TALK[k][0]; })))),
+      h('div', {id: 'globals'}, ...(sung ? [] : [T('pitch', 'Pitch', 1, x => `${x} Hz`), T('lively', 'Liveliness', .1, x => x ? `${x.toFixed(1)}×` : 'flat')]), T('speed', 'Speed', .05, x => `${x.toFixed(2)}×`), T('size', 'Mouth size', .02, x => `${x.toFixed(2)}×`),
+        T('buzz', 'Buzz', 1, x => x > 1 ? (speech.o.flac || x > 2 ? 'clear' : 'natural') : x ? 'breathy' : 'whisper', speech.o.flac ? 2 : 6)),
+      h('div', {className: 'row', style: 'margin-top:10px'}, ...(sung ? [button('Lower notes', () => edit('', p => { for (const w of p.voices[0]) for (const x of w.notes) x[0] = clamp(x[0] - 1, 31, 76); })), button('Higher notes', () => edit('', p => { for (const w of p.voices[0]) for (const x of w.notes) x[0] = clamp(x[0] + 1, 31, 76); }))] : []),
+        kind('Opus file', false), kind('FLAC file', true), h('p', {textContent: speech.o.flac ? 'FLAC: one frame for every buzz of the vocal cords, and no corrections.' : 'Opus: the settings of its built-in speech codec, written by hand.'}))));
+}
+function hearWord(n) { const w = art?.words?.[n]; if (!w) return; if (node) play(w.from); else { preview = {word: n}; grabbed = null; audition(); } }
+
 /** Rebuild the panels when the patch changes shape; otherwise only move the sliders, so a drag is never interrupted. */
 function controls() {
   if (patch && !patch.voices.length) return;
@@ -1336,17 +1867,17 @@ function controls() {
   const known = patch?.voices.every(v => Object.hasOwn(KINDS, v.kind) && v.args.length && (v.kind !== 'drone' || v['>>']) && (v.kind !== 'taps' || v['>>']));
   if (patch && !known) return;
   const shape = p => JSON.stringify([p.o.frames, p.o.rate, sel, key, scale, p.voices.map(v => [!!v.play, slot(v) === '~']), p.voices.map(v => [v.kind, v.args.map(a => a.includes('{')), !!v.noise]), p.o.frames > 1 ? gridRows(p.voices[sel], p.o) : 0]);
-  const next = patch ? shape(patch) : 'words';
+  const word = speech?.voices[0][chosen()[0]], next = speech ? JSON.stringify(['talk', chosen(), speech.voices[0].length, word && [word.text, word.sounds, word.notes.length, !!word.up, word.stretch !== 1], allSung(speech), speech.voices[0].some(w => w.notes.length || w.up || w.stretch !== 1), speech.o.flac]) : patch ? shape(patch) : 'words';
   if (next !== built) {
     const focus = document.activeElement?.id, scroll = [$('grid')?.scrollLeft ?? 0, $('grid')?.scrollTop ?? 0];
     syncs = [];
     $('melody').hidden = !patch;
-    if (patch) { $('voices').replaceChildren(...patch.voices.map((v, i) => voicePanel(v, i, patch.voices.length))); melodyPanel(patch); } else wordsPanel();
+    if (patch) { $('voices').replaceChildren(...patch.voices.map((v, i) => voicePanel(v, i, patch.voices.length))); melodyPanel(patch); } else if (speech) talkPanel(); else wordsPanel();
     built = next;
     if (focus && $(focus) !== document.activeElement) $(focus)?.focus({preventScroll: true});
     if ($('grid')) [$('grid').scrollLeft, $('grid').scrollTop] = scroll;
   }
-  for (const s of syncs) s(patch);
+  for (const s of syncs) s(speech ?? patch);
 }
 
 // ---- wiring ----
