@@ -102,7 +102,7 @@ Open one and press Play. The whole patch is stored in the link.
 In the [playground](https://hcohm.github.io/codec-music/) you can:
 
 - edit right on the spectrogram: click an empty spot to add a tone, note or drum, drag to move it, press Delete to remove it
-- make it talk: type anything in English, drag each word up for pitch or right to stretch it, fix its sounds, or press **Sing it**
+- make it talk: type anything in English, drag each word up for pitch or right to stretch it, fix its sounds, shape words and notes with an ADSR envelope, or press **Sing it**
 - pick instruments and move sliders
 - paint melodies and drums on a grid
 - click any word of *Jabberwocky* to hear it, respell it, repeat it, move it or stretch it, or type your own text

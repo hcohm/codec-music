@@ -107,5 +107,17 @@ for (const text of [PRESETS.Hello, PRESETS.Daisy, 'talk flac pitch 90 buzz 1\nOn
   assert.ok(a.words.every((w, i) => w.to > w.from && (!i || w.from >= a.words[i - 1].to - 1e-9)) && a.seconds >= a.words.at(-1).to);
 }
 for (const extreme of ['pitch 400 speed 3 size .6 lively 3', 'pitch 50 speed .4 size 1.6 lively 0', 'buzz 0', 'buzz 1']) for (const kind of ['', 'flac ']) { const text = `talk ${kind}${extreme}\nShe sells zebras, yes?`; if (kind) check(extreme, text); else assert.ok(compile(text).bytes.length > 300); }
+for (const env of ['attack .18 decay .25 sustain .75 release .5', 'decay .18 sustain .24 release .14', 'attack .01 decay .1 sustain 0 release .05', 'buzz 0 attack .2 release .6', 'pitch 380 size .65 attack .1 decay .15 sustain .3 release .2', 'pitch 55 size 1.55 attack .15 decay .3 sustain .5 release .4']) {
+  const spoken = `talk flac ${env}\nHello world!`;
+  assert.equal(writeTalk(parseTalk(spoken)), spoken);
+  check(env, spoken);
+  check(`${env} daisy`, `talk flac ${env}\nDaisy{D4 .9s B3 .9s} do{D3 1.2s}`);
+  assert.ok(compile(`talk ${env}\nHello world!`).bytes.length > 200);
+}
+const rms = (arr, a, b) => Math.sqrt(arr.slice(a, b).reduce((s, v) => s + v * v, 0) / (b - a));
+const swell = compile('talk flac attack .35\naah{AA1 x4}'), pluck = compile('talk flac decay .15 sustain .2\naah{AA1 x4}');
+assert.ok(rms(swell.audio[0], 4200, 5200) > rms(swell.audio[0], 1300, 2200) * 2.5, 'attack swells up');
+assert.ok(rms(pluck.audio[0], 1400, 2100) > rms(pluck.audio[0], 3800, 4800) * 2.5, 'decay drops to sustain');
+assert.ok(compile('talk flac release .6\naah{AA1}').seconds > compile('talk flac\naah{AA1}').seconds + .45, 'release extends tail');
 for (const [text, error] of [['talk\n', /Write some/], ['talk loud 3\nhi', /don't know "loud"/], ['talk\nhi{zz}', /isn't a note/], ['talk\n{+3} hi', /right after a word/], ['talk\n' + 'hello '.repeat(300), /under a minute/]]) assert.throws(() => compile(text), error, text.slice(0, 20));
 console.log('ok');

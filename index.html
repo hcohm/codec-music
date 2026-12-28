@@ -75,8 +75,8 @@ input{accent-color:var(--go)}input[type=checkbox]{width:20px;height:20px;flex:no
 .part{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:center;padding-block:6px;border-top:1.5px solid var(--line)}
 .part>button{padding:0;font-size:22px;line-height:1}
 .body>.row{margin-top:10px}
-#globals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:2px 34px}
-#globals .ctl{grid-template-columns:7em minmax(0,1fr) 7.6em}
+#globals,#adsr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:2px 34px}
+#globals .ctl,#adsr .ctl{grid-template-columns:7em minmax(0,1fr) 7.6em}
 #grid{overflow:auto;max-height:430px;margin-top:12px;padding-bottom:6px;touch-action:pan-x pan-y}
 #cells{display:grid;gap:2px;position:relative;min-width:max-content}
 #cells b{position:sticky;left:0;z-index:2;background:var(--field);font-size:14px;line-height:24px;font-weight:600;padding-right:8px}
@@ -102,7 +102,7 @@ footer{background:var(--field);border-top:1.5px solid var(--line);padding-block:
 summary{font-size:21px;font-weight:700;cursor:pointer;min-height:44px;line-height:44px}
 dl{display:grid;grid-template-columns:minmax(0,25em) minmax(0,1fr);gap:12px 28px;margin:16px 0 0}
 code{font-size:14px}dt code{font-weight:600;display:block}dd{margin:0;max-width:66ch}
-@media(max-width:760px){dl{display:block}dd{margin:2px 0 14px}#size{width:100%}.ctl,#globals .ctl{grid-template-columns:5.2em minmax(0,1fr) 6.6em;gap:8px}}
+@media(max-width:760px){dl{display:block}dd{margin:2px 0 14px}#size{width:100%}.ctl,#globals .ctl,#adsr .ctl{grid-template-columns:5.2em minmax(0,1fr) 6.6em;gap:8px}}
 </style></head><body>
 <header>
 <h1>Codec music playground</h1>
@@ -149,7 +149,7 @@ code{font-size:14px}dt code{font-weight:600;display:block}dd{margin:0;max-width:
 <dt><code>frames 8</code><code>pluck {A3 E4 ~ C4} noise 900</code></dt><dd>Each frame restarts the voices. Braces pick the next value each frame and then cycle; ~ is a rest. For echoes and curves, write <code>play {x ~}</code>.</dd>
 <dt><code>rate 8000</code><code>bits 16</code><code>samples 65535</code></dt><dd>Sample rate, bit depth, and samples per frame.</dd>
 <dt><code>stereo mix</code><code>mute pluck A3 noise 900</code></dt><dd>Mix puts both voices in both ears, using FLAC's mid/side transform. Mute silences a voice.</dd>
-<dt><code>talk pitch 115 speed 1 size 1 lively 1 buzz 2</code><code>Hello world!</code></dt><dd>On the first line, this makes a voice say everything below it. Pitch is in Hz, size is the size of the mouth, and lively is how much the voice goes up and down. Buzz 0 whispers. Add <code>flac</code> for a FLAC file instead of Opus.</dd>
+<dt><code>talk pitch 115 speed 1 size 1 lively 1 buzz 2</code><code>Hello world!</code></dt><dd>On the first line, this makes a voice say everything below it. Pitch is in Hz, size is the size of the mouth, and lively is how much the voice goes up and down. Buzz 0 whispers. Add <code>attack</code>, <code>decay</code>, <code>sustain</code> and <code>release</code> to shape each word or sung note, or <code>flac</code> for a FLAC file instead of Opus.</dd>
 <dt><code>hello{+3 x1.5}</code><code>tomato{T AH0 M AA1 T OW0}</code></dt><dd>After a word: semitones up or down, how much to stretch it, and the sounds to make instead of the spelling, as <a href="https://en.wikipedia.org/wiki/ARPABET">ARPAbet</a>.</dd>
 <dt><code>daisy{D4 .9s B3 .9s}</code></dt><dd>Sings the word: one note and length per syllable.</dd>
 <dt><code>opus</code></dt><dd>On the first line, this makes everything below it the audio data of an Opus file. A packet starts at each space and at letters such as d, h, l, p, t and x, which happen to be valid packet headers.</dd>
@@ -663,7 +663,8 @@ function sounds(word) {
 }
 
 const isTalk = text => /^\s*talk\b/.test(text);
-const TALK = {pitch: [115, 50, 400], speed: [1, .4, 3], size: [1, .6, 1.6], lively: [1, 0, 3], buzz: [2, 0, 6]};
+const TALK = {pitch: [115, 50, 400], speed: [1, .4, 3], size: [1, .6, 1.6], lively: [1, 0, 3], buzz: [2, 0, 6],
+  attack: [0, 0, .6], decay: [0, 0, 1], sustain: [1, 0, 1], release: [0, 0, 1.2]};
 /** talk pitch 115 …, then words. A word can carry {+3 x1.5 HH AH0 L OW1} or notes {D4 .9s B3 .9s}. */
 function parseTalk(text) {
   const [, head, body] = /^\s*talk\b([^\n]*)\n?([\s\S]*)$/.exec(text), o = {flac: false}, words = [];
@@ -739,11 +740,22 @@ function track(o, words, tail) {
     const mine = seg.slice(a, b).filter(x => x.i === s.i), ms = Math.max(40, s.note.ms - rest);
     mine.forEach((x, j) => { x.ms = ms * (mine.length === 1 ? 1 : [.8, .2][j]); });
   });
+  if (o.release > 0) {
+    const relMs = o.release * 1000, next = [];
+    for (let i = 0; i < seg.length; i++) {
+      const s = seg[i], prev = seg[i - 1];
+      if (s.t === '|' && i > 0 && prev && prev.t !== '|' && !(plain(prev.t) in STOP)) {
+        next.push({...prev, ms: relMs, rel: true});
+        next.push({...s, ms: Math.max(40, s.ms - relMs * .5)});
+      } else next.push(s);
+    }
+    seg.splice(0, seg.length, ...next);
+  }
   let end = 0;
   for (const s of seg) { s.from = end; end += s.ms; s.to = end; }
   if (end > 60000) throw Error('Too long: keep it under a minute');
   const when = words.map((word, w) => {
-    const mine = seg.filter(s => s.w === w), from = mine[0]?.from ?? 0, to = mine.at(-1)?.to ?? 0, heads = mine.filter((s, j) => isVowel(s.t) && mine[j - 1]?.i !== s.i);
+    const mine = seg.filter(s => s.w === w && !s.rel), from = mine[0]?.from ?? 0, to = mine.at(-1)?.to ?? 0, heads = mine.filter((s, j) => isVowel(s.t) && mine[j - 1]?.i !== s.i);
     return {from: from / 1000, to: to / 1000, vowels: heads.map((s, j) => ({from: (j ? s.from : from) / 1000, to: (heads[j + 1]?.from ?? to) / 1000}))};
   });
   const asks = words.map((_, w) => /^[^\n]*\?/.test((words[w + 1]?.gap ?? tail)));
@@ -767,6 +779,24 @@ function track(o, words, tail) {
     out.forEach((p, i) => { const a = Math.max(0, i - n), b = Math.min(out.length, i + n + 1); p[key] = (c[b] - c[a]) / (b - a); });
   }
   if (o.buzz === 0) for (const p of out) { p.asp += p.av * .5; p.av = 0; }
+  if (o.attack > 0 || o.decay > 0 || o.sustain < 1 || o.release > 0) {
+    const A = o.attack * 1000, D = o.decay * 1000, S = o.sustain, R = o.release * 1000;
+    const ads = dt => A > 0 && dt < A ? (dt / A) ** .8 : D > 0 && dt < A + D ? S + (1 - S) * (1 - (dt - A) / D) ** 2 : S;
+    const evts = words.flatMap((word, w) => (word.notes.length && when[w].vowels.length ? when[w].vowels : [when[w]]).map(v => ({from: v.from * 1000, to: v.to * 1000})));
+    const raw = new Float64Array(out.length);
+    for (const ev of evts) {
+      const relSeg = seg.find(s => s.rel && Math.abs(s.from - ev.to) < 1e-3);
+      const rDur = relSeg ? relSeg.ms : Math.min(R, Math.max(0, (ev.to - ev.from) * .45));
+      const tOff = relSeg ? ev.to : ev.to - rDur, endMs = relSeg ? ev.to + relSeg.ms : ev.to;
+      for (let ms = Math.max(0, Math.floor(ev.from)); ms < Math.min(out.length, Math.ceil(endMs)); ms++) {
+        const v = ms <= tOff || rDur <= 0 ? ads(Math.max(0, ms - ev.from)) : ads(Math.max(0, tOff - ev.from)) * (1 - Math.min(1, (ms - tOff) / rDur)) ** 2;
+        if (v > raw[ms]) raw[ms] = v;
+      }
+    }
+    const c = [0];
+    for (const v of raw) c.push(c.at(-1) + v);
+    out.forEach((p, i) => { const a = Math.max(0, i - 4), b = Math.min(out.length, i + 5); p.env = (c[b] - c[a]) / (b - a); });
+  }
   return {tr: out, when};
 }
 
@@ -800,20 +830,21 @@ function talkFlac(o, tr, loud = 2.2) {
     const p = tr[Math.floor(pos * 1000 / rate)], [c, gain] = mouth(p.F, rate, o.size);
     let n = 96, f = null, y = Array(n).fill(0);
     const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
-    if (p.av > .05) {
+    const env = p.env ?? 1;
+    if (p.av > .05 && (env > .003 || past.some(Boolean))) {
       n = Math.max(16, Math.round(rate / p.f0 * (.99 + rnd() * .02)));
       let shift = 15;
       while (Math.max(...c.map(Math.abs)) * 2 ** shift >= 2047) shift--;
       const q = c.map(v => Math.round(v * 2 ** shift)), x = [...past], next = () => { let s = 0; for (let k = 0; k < q.length; k++) s += q[k] * x[x.length - 1 - k]; return Math.floor(s / 2 ** shift); };
-      const push = p.av * gain * loud * top * 4, rough = .1 * loud * top * p.bands.reduce((s, b) => s + b[2], 0) + push * .15 * Math.max(0, 2 - o.buzz);
+      const base = p.av * gain * loud * top * 4, push = base * env, rough = (.1 * loud * top * p.bands.reduce((s, b) => s + b[2], 0) + base * .15 * Math.max(0, 2 - o.buzz)) * env;
       q.forEach((_, i) => x.push(Math.max(-top, Math.min(top, next() + Math.round(push * !i + gauss() * rough)))));
       f = {start: x.slice(32), q, shift};
       while (x.length < 32 + n) x.push(next());
       y = x.slice(32, 32 + n);
       if (n <= q.length) f = {start: y, q: q.slice(0, n - 1), shift};
-    } else if (p.bands.length || p.asp) {
+    } else if ((p.bands.length || p.asp) && env > .003) {
       const wave = Array(32).fill(0);
-      for (let k = 1; k <= 16; k++) { const hz = k * rate / 32, m = hiss(p, hz, tone(c, gain, hz, rate)) * (p.asp ? 1.4 : 1) * loud * top * .136 * (o.buzz ? 1 : 3), at = rnd() * 2 * Math.PI; for (let i = 0; i < 32; i++) wave[i] += m * Math.cos(2 * Math.PI * k * i / 32 + at); }
+      for (let k = 1; k <= 16; k++) { const hz = k * rate / 32, m = hiss(p, hz, tone(c, gain, hz, rate)) * (p.asp ? 1.4 : 1) * loud * top * .136 * (o.buzz ? 1 : 3) * env, at = rnd() * 2 * Math.PI; for (let i = 0; i < 32; i++) wave[i] += m * Math.cos(2 * Math.PI * k * i / 32 + at); }
       const sign = rnd() < .5 ? 1 : -1, start = wave.map(v => Math.max(-top, Math.min(top, Math.round(v))));
       f = {start, q: [...Array(31).fill(0), sign], shift: 0};
       y = Array.from({length: n}, (_, i) => start[i % 32] * sign ** Math.floor(i / 32));
@@ -933,7 +964,7 @@ const LOUDNESS = Array.from({length: 64}, (_, i) => {
 /** 20 ms per frame, three frames per packet, 12 kHz. */
 function talkOpus(o, tr) {
   const rate = 12000, count = Math.ceil(tr.length / 60) * 3, pulse = Math.max(1, Math.round(o.buzz)), loud = o.buzz ? .35 : 1.4, memo = new Map(), packets = [];
-  const at = ms => tr[ms] ?? {...tr.at(-1), av: 0, bands: [], asp: 0}, mean = (f, get) => { let s = 0; for (let i = 0; i < 20; i++) s += get(at(f * 20 + i)); return s / 20; };
+  const at = ms => tr[ms] ?? {...tr.at(-1), av: 0, bands: [], asp: 0, env: 0}, mean = (f, get) => { let s = 0; for (let i = 0; i < 20; i++) s += get(at(f * 20 + i)); return s / 20; };
   const model = ms => {
     if (!memo.has(ms)) {
       const p = at(ms), [c, gain] = mouth(p.F, rate, o.size), power = [];
@@ -946,8 +977,8 @@ function talkOpus(o, tr) {
   let level = null, lag = 0, clock = 0, wasVoiced = false;
   for (let first = 0; first < count; first += 3) {
     const out = coder(), kinds = [0, 1, 2].map(i => {      // 0 silence, 1 hiss, 2 voice
-      const av = mean(first + i, p => p.av), noisy = Math.round(mean(first + i, p => p.bands.length || p.asp ? 1 : 0) * 20);
-      return av > .12 && !(noisy > 10 && av < .2) ? 2 : noisy > 2 || av > .03 ? 1 : 0;
+      const av = mean(first + i, p => p.av), env = mean(first + i, p => p.env ?? 1), noisy = Math.round(mean(first + i, p => p.bands.length || p.asp ? 1 : 0) * 20);
+      return env < .015 ? 0 : av > .12 && !(noisy > 10 && av < .2) ? 2 : noisy > 2 || av > .03 ? 1 : 0;
     });
     for (const kind of kinds) out.put([1, 1], +(kind > 0));
     out.put([1, 1], 0);                                     // no spare copies for lost packets
@@ -955,7 +986,9 @@ function talkOpus(o, tr) {
       const f = first + i, start = !i, from = f * 20, voiced = +(kind === 2), period = rate / mean(f, p => p.f0), sort = kind * 2 + (kind === 1);
       out.put(TYPE[+(kind > 0)], sort);
       for (let s = 0; s < 4; s++) {                         // loudness, every 5 ms
-        const need = Math.max(1e-3, model(from + s * 5 + 2)[1] * 37800 * loud * (voiced ? Math.sqrt(period) / pulse * .7 : 256 / 60)), least = (n, f) => { let b = 0, v = Infinity; for (let i = 0; i < n; i++) { const x = f(i); if (x < v) { v = x; b = i; } } return b; };
+        let env5 = 1;
+        if (at(from + s * 5).env !== undefined) { env5 = 0; for (let j = 0; j < 5; j++) env5 += at(from + s * 5 + j).env ?? 0; env5 /= 5; }
+        const need = Math.max(1e-3, model(from + s * 5 + 2)[1] * env5 * 37800 * loud * (voiced ? Math.sqrt(period) / pulse * .7 : 256 / 60)), least = (n, f) => { let b = 0, v = Infinity; for (let i = 0; i < n; i++) { const x = f(i); if (x < v) { v = x; b = i; } } return b; };
         const want = kind ? least(64, i => Math.abs(Math.log(LOUDNESS[i] / need))) : 0;
         if (start && !s) { out.put(GAIN_HIGH[kind], want >> 3); out.put(Array(8).fill(32), want & 7); level = level === null ? want : Math.max(want, level - 16); }
         else { const land = d => Math.max(0, Math.min(63, Math.max(2 * d - 16, level + d - 4))), d = least(41, d => Math.abs(land(d) - want) + .22 * price(GAIN_STEP, d)); level = land(d); out.put(GAIN_STEP, d); }
@@ -1768,6 +1801,7 @@ function wordsPanel() {
 }
 // ---- talking: words are blocks on the picture, and chips below it ----
 const CAST = {Person: {}, Robot: {pitch: 95, lively: 0, buzz: 6}, Giant: {pitch: 68, size: 1.35, speed: .8}, Mouse: {pitch: 290, size: .7, lively: 1.6}, Ghost: {buzz: 0, speed: .7}};
+const ENVELOPES = {Natural: {attack: 0, decay: 0, sustain: 1, release: 0}, Pluck: {attack: 0, decay: .18, sustain: .24, release: .14}, Pad: {attack: .18, decay: .25, sustain: .75, release: .5}, Short: {attack: .01, decay: .1, sustain: 0, release: .05}};
 const chosen = () => { const [, n, k] = picked.split(':'), count = speech?.voices[0].length ?? 0; return n !== undefined && Number(n) < count ? [Number(n), Number(k ?? 0)] : [-1, 0]; };
 const syllables = w => (w.sounds ?? sounds(w.text)).filter(isVowel).length;
 const noteOf = (w, k) => { while (w.notes.length <= k) w.notes.push([...w.notes.at(-1)]); return w.notes[k]; };
@@ -1850,11 +1884,22 @@ function talkPanel() {
       }), button('Add a sound', () => setSounds(a => a.push('AH1')))));
   } else one.append(h('p', {textContent: 'Click a word to change its pitch, length and pronunciation.'}));
   const T = (key, label, step, text, max = TALK[key][2]) => slider(`t-${key}`, label, TALK[key][1], max, step, p => p.o[key], (p, x) => { p.o[key] = x; }, text), kind = (text, flac) => button(text, () => edit('', p => { p.o.flac = flac; }), {'aria-pressed': speech.o.flac === flac});
+  const envBtns = Object.entries(ENVELOPES).map(([name, o]) => {
+    const b = button(name, () => edit('', p => { Object.assign(p.o, o); }));
+    syncs.push(p => { b.setAttribute('aria-pressed', Object.entries(o).every(([k, v]) => Math.abs(p.o[k] - v) < 1e-6)); });
+    return b;
+  });
   $('voices').replaceChildren(
     h('section', {className: 'panel', style: 'grid-column:1/-1'}, h('div', {className: 'row'}, h('h2', {textContent: 'Words'}), button(sung ? 'Another tune' : 'Sing it', () => { picked = ''; edit('', sing); buffer = null; play(); }), ...(speech.voices[0].some(w => w.notes.length || w.up || w.stretch !== 1) ? [button('Speak normally', () => { picked = ''; edit('', p => { for (const w of p.voices[0]) Object.assign(w, {notes: [], up: 0, stretch: 1}); }); })] : [])), area, chips, one),
-    h('section', {className: 'panel', style: 'grid-column:1/-1'}, h('div', {className: 'row'}, h('h2', {textContent: 'Voice'}), ...Object.entries(CAST).map(([name, o]) => button(name, () => edit('', p => { for (const k in TALK) p.o[k] = o[k] ?? TALK[k][0]; })))),
+    h('section', {className: 'panel', style: 'grid-column:1/-1'}, h('div', {className: 'row'}, h('h2', {textContent: 'Voice'}), ...Object.entries(CAST).map(([name, o]) => button(name, () => edit('', p => { for (const k of ['pitch', 'speed', 'size', 'lively', 'buzz']) p.o[k] = o[k] ?? TALK[k][0]; })))),
       h('div', {id: 'globals'}, ...(sung ? [] : [T('pitch', 'Pitch', 1, x => `${x} Hz`), T('lively', 'Liveliness', .1, x => x ? `${x.toFixed(1)}×` : 'flat')]), T('speed', 'Speed', .05, x => `${x.toFixed(2)}×`), T('size', 'Mouth size', .02, x => `${x.toFixed(2)}×`),
         T('buzz', 'Buzz', 1, x => x > 1 ? (speech.o.flac || x > 2 ? 'clear' : 'natural') : x ? 'breathy' : 'whisper', speech.o.flac ? 2 : 6)),
+      h('div', {className: 'row', style: 'margin-top:12px'}, h('strong', {textContent: 'Envelope'}), ...envBtns),
+      h('div', {id: 'adsr', style: 'margin-top:4px'},
+        T('attack', 'Attack', .01, x => x ? lengthText(x) : 'instant'),
+        T('decay', 'Decay', .01, x => x ? lengthText(x) : 'none'),
+        T('sustain', 'Sustain', .02, x => `${Math.round(x * 100)}%`),
+        T('release', 'Release', .02, x => x ? lengthText(x) : 'none')),
       h('div', {className: 'row', style: 'margin-top:10px'}, ...(sung ? [button('Lower notes', () => edit('', p => { for (const w of p.voices[0]) for (const x of w.notes) x[0] = clamp(x[0] - 1, 31, 76); })), button('Higher notes', () => edit('', p => { for (const w of p.voices[0]) for (const x of w.notes) x[0] = clamp(x[0] + 1, 31, 76); }))] : []),
         kind('Opus file', false), kind('FLAC file', true), h('p', {textContent: speech.o.flac ? 'FLAC: one frame for every buzz of the vocal cords, and no corrections.' : 'Opus: the settings of its built-in speech codec, written by hand.'}))));
 }
